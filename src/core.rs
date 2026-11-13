@@ -667,42 +667,72 @@ pub fn uninstall(core: &Arc<Mutex<Core>>, remove_engine: bool, delete_exe: bool)
     result
 }
 
-/// Burrow can't delete its own files while running, so a hidden script waits for it to exit,
-/// then removes the settings folder, the exe (only if asked), and finally itself.
+/// Burrow can't delete its own files while running, so it copies itself to Temp and starts that
+/// copy with "--cleanup": the copy waits for this process to exit, then removes the settings
+/// folder and (only if asked) the exe. See `run_cleanup`.
 fn schedule_cleanup(delete_exe: bool) {
-    use std::os::windows::process::CommandExt;
     let pid = std::process::id();
     let exe = sys::exe_path();
-    let app_dir = sys::app_dir();
-    let script = std::env::temp_dir().join(format!("burrow-uninstall-{pid}.cmd"));
-    let text = format!(
-        "@echo off\r\n\
-         :wait\r\n\
-         tasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)\r\n\
-         for /L %%i in (1,1,10) do (if exist \"{dir}\" (rmdir /s /q \"{dir}\" & ping -n 2 127.0.0.1 >nul))\r\n\
-         {del_exe}\
-         del /f /q \"%~f0\"\r\n",
-        dir = app_dir.display(),
-        del_exe = if delete_exe {
-            format!(
-                "del /f /q \"{}\" \"{}\" \"{}\" >nul 2>&1\r\n",
-                exe.display(),
-                exe.with_extension("old").display(),
-                exe.with_extension("new").display()
-            )
-        } else {
-            String::new()
-        },
-    );
-    if std::fs::write(&script, text).is_ok() {
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        let _ = std::process::Command::new("cmd.exe")
-            .arg("/c")
-            .arg(&script)
-            .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
-            .spawn();
+    let worker = std::env::temp_dir().join(format!("burrow-cleanup-{pid}.exe"));
+    if std::fs::copy(&exe, &worker).is_err() {
+        return;
     }
+    let target = if delete_exe { exe.to_string_lossy().to_string() } else { "-".to_string() };
+    let _ = std::process::Command::new(&worker)
+        .arg("--cleanup")
+        .arg(pid.to_string())
+        .arg(sys::app_dir())
+        .arg(target)
+        .spawn();
+}
+
+/// "burrow.exe --cleanup <pid> <settings folder> <exe or ->": the uninstall's last step.
+pub fn run_cleanup(args: &[String]) {
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+
+    let (Some(pid), Some(dir), Some(exe)) = (args.first(), args.get(1), args.get(2)) else { return };
+    let dir = std::path::PathBuf::from(dir);
+    // Only ever remove Burrow's own settings folder.
+    if dir.file_name().and_then(|n| n.to_str()) != Some("Burrow") {
+        return;
+    }
+    if let Ok(pid) = pid.parse::<u32>() {
+        unsafe {
+            let h = OpenProcess(SYNCHRONIZE, 0, pid);
+            if !h.is_null() {
+                WaitForSingleObject(h, 60_000);
+                CloseHandle(h);
+            }
+        }
+    }
+    // Burrow's web view processes can hold the folder for a moment after the window closes.
+    for _ in 0..40 {
+        if !dir.exists() || std::fs::remove_dir_all(&dir).is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    if exe != "-" {
+        let exe = std::path::PathBuf::from(exe);
+        for path in [exe.clone(), exe.with_extension("old"), exe.with_extension("new")] {
+            for _ in 0..20 {
+                if !path.exists() || std::fs::remove_file(&path).is_ok() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(300));
+            }
+        }
+    }
+    // Finally remove this temporary copy once it has exited.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let me = sys::exe_path();
+    let _ = std::process::Command::new("cmd.exe")
+        .raw_arg(format!("/c ping -n 3 127.0.0.1 >nul & del /f /q \"{}\"", me.display()))
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
 }
 
 pub fn fix_network(core: &Arc<Mutex<Core>>) -> Result<(), UserError> {

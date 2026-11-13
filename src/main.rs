@@ -57,6 +57,10 @@ fn main() {
     if args.first().map(String::as_str) == Some("--helper") {
         std::process::exit(helper::run(&args[1..]) as i32);
     }
+    if args.first().map(String::as_str) == Some("--cleanup") {
+        core::run_cleanup(&args[1..]);
+        return;
+    }
     if args.first().map(String::as_str) == Some("--service") {
         service::run();
         return;
