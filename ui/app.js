@@ -244,7 +244,7 @@ const actions = {
   },
   uninstallAsk: () => { ui.confirmUninstall = true; ui.uninstallEngine = ui.uninstallEngine !== false; render(); },
   uninstallCancel: () => { ui.confirmUninstall = false; ui.error = ''; render(); },
-  uninstallGo: async () => { await act('uninstall', { engine: ui.uninstallEngine !== false }, 'uninstall'); },
+  uninstallGo: async () => { await act('uninstall', { engine: ui.uninstallEngine !== false, exe: ui.uninstallExe !== false }, 'uninstall'); },
   saveName: async () => {
     const ok = await act('saveProfile', { name: ui.draftName }, 'save');
     if (ok) go('home');
@@ -346,6 +346,7 @@ document.addEventListener('change', (e) => {
   if (el.id === 'startup') { ui.draftStartup = el.checked; applySetting({ startup: el.checked }); }
   if (el.id === 'notify') { ui.draftNotify = el.checked; applySetting({ notify: el.checked }); }
   if (el.id === 'uninstallEngine') ui.uninstallEngine = el.checked;
+  if (el.id === 'uninstallExe') ui.uninstallExe = el.checked;
   if (el.id === 'name' && currentScreen() === 'profile') { clearTimeout(nameTimer); saveNameSetting(); }
 });
 document.addEventListener('keydown', (e) => {
@@ -737,8 +738,11 @@ function uninstallBlock() {
     <ul class="steps" style="color:inherit">
       <li>Leaves your rooms, and closes the ones you host (their codes stop working)</li>
       <li>Removes the Burrow Helper, Burrow's firewall rules and your Burrow settings</li>
-      <li>Deletes Burrow.exe after it closes</li>
     </ul>
+    <label class="row" style="gap:10px;font-weight:800;cursor:pointer">
+      <input type="checkbox" id="uninstallExe" ${ui.uninstallExe !== false ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--accent)">
+      Also delete Burrow.exe after it closes
+    </label>
     <label class="row" style="gap:10px;font-weight:800;cursor:pointer">
       <input type="checkbox" id="uninstallEngine" ${ui.uninstallEngine !== false ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--accent)">
       Also remove the ZeroTier engine

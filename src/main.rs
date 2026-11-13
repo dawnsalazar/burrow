@@ -344,7 +344,7 @@ fn on_ipc(body: &str, core: &Arc<Mutex<Core>>, proxy: &EventLoopProxy<UserEvent>
                         std::thread::sleep(Duration::from_millis(300));
                     }
                 });
-                let r = core::uninstall(&core, args["engine"].as_bool() == Some(true));
+                let r = core::uninstall(&core, args["engine"].as_bool() == Some(true), args["exe"].as_bool() != Some(false));
                 done.store(true, std::sync::atomic::Ordering::Relaxed);
                 if r.is_ok() {
                     let _ = proxy.send_event(UserEvent::Quit);

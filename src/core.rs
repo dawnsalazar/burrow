@@ -636,7 +636,7 @@ pub fn setup_engine(core: &Arc<Mutex<Core>>) -> Result<(), UserError> {
 /// Removes Burrow from this PC. Rooms are left (hosted ones closed) while the engine still runs,
 /// the elevated helper removes the service, Program Files copy, firewall rules and optionally
 /// ZeroTier, and a small cleanup script deletes the settings folder and this exe once Burrow exits.
-pub fn uninstall(core: &Arc<Mutex<Core>>, remove_engine: bool) -> Result<(), UserError> {
+pub fn uninstall(core: &Arc<Mutex<Core>>, remove_engine: bool, delete_exe: bool) -> Result<(), UserError> {
     {
         let mut c = core.lock().map_err(|_| UserError("Burrow got confused. Please restart it.".into()))?;
         c.busy = Some("Leaving your rooms\u{2026}".into());
@@ -659,7 +659,7 @@ pub fn uninstall(core: &Arc<Mutex<Core>>, remove_engine: bool) -> Result<(), Use
     let result = match sys::run_elevated(&["uninstall", if remove_engine { "engine" } else { "keep" }]) {
         None => err("Windows needs your OK to remove Burrow. Try again and pick Yes."),
         Some(_) => {
-            schedule_self_delete();
+            schedule_cleanup(delete_exe);
             Ok(())
         }
     };
@@ -667,9 +667,9 @@ pub fn uninstall(core: &Arc<Mutex<Core>>, remove_engine: bool) -> Result<(), Use
     result
 }
 
-/// Burrow can't delete its own exe while running, so a hidden script waits for it to exit,
-/// then removes the settings folder and the exe, then itself.
-fn schedule_self_delete() {
+/// Burrow can't delete its own files while running, so a hidden script waits for it to exit,
+/// then removes the settings folder, the exe (only if asked), and finally itself.
+fn schedule_cleanup(delete_exe: bool) {
     use std::os::windows::process::CommandExt;
     let pid = std::process::id();
     let exe = sys::exe_path();
@@ -680,12 +680,19 @@ fn schedule_self_delete() {
          :wait\r\n\
          tasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)\r\n\
          for /L %%i in (1,1,10) do (if exist \"{dir}\" (rmdir /s /q \"{dir}\" & ping -n 2 127.0.0.1 >nul))\r\n\
-         del /f /q \"{exe}\" \"{old}\" \"{new}\" >nul 2>&1\r\n\
+         {del_exe}\
          del /f /q \"%~f0\"\r\n",
         dir = app_dir.display(),
-        exe = exe.display(),
-        old = exe.with_extension("old").display(),
-        new = exe.with_extension("new").display(),
+        del_exe = if delete_exe {
+            format!(
+                "del /f /q \"{}\" \"{}\" \"{}\" >nul 2>&1\r\n",
+                exe.display(),
+                exe.with_extension("old").display(),
+                exe.with_extension("new").display()
+            )
+        } else {
+            String::new()
+        },
     );
     if std::fs::write(&script, text).is_ok() {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
