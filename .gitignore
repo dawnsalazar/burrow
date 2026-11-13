@@ -1,0 +1,6 @@
+/target/
+/dist/
+/csharp-version/bin/
+/csharp-version/obj/
+/csharp-version/dist/
+*.tmp
