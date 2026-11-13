@@ -46,7 +46,8 @@ if (host) {
   host.postMessage({ id: 0, cmd: 'ready' });
 } else {
   // Opened outside the app (design preview, screenshots): sample data only.
-  // index.html#home, #room or #profile picks a scene; add "-dark" for night mode, e.g. #room-dark.
+  // index.html#welcome, #engine, #home, #room, #profile or #settings picks a scene;
+  // add "-dark" for night mode, e.g. #room-dark.
   const [scene, look] = (location.hash.slice(1) || 'home').split('-');
   S = {
     needsName: false,
@@ -60,6 +61,8 @@ if (host) {
     room: null,
     update: { current: '0.1.0', checked: true },
   };
+  if (scene === 'welcome') { S.needsName = true; S.profile.name = ''; }
+  if (scene === 'engine') { S.engine = { installed: false, setupDone: false, running: false, online: true }; }
   if (scene === 'room') {
     S.myGame = 'Stardew Valley';
     S.room = {
@@ -77,6 +80,7 @@ if (host) {
   setTimeout(() => {
     render();
     if (scene === 'profile') { actions.openProfile(); ui.showPicker = true; render(); }
+    if (scene === 'settings') { actions.openProfile(); render(); $('main').scrollTop = 1e6; }
   }, 0);
 }
 
