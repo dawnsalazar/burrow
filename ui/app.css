@@ -38,6 +38,8 @@ h1,h2,p{margin:0}
 .rz[data-resize=sw]{bottom:0;left:0;width:10px;height:10px;cursor:sw-resize}
 .rz[data-resize=se]{bottom:0;right:0;width:10px;height:10px;cursor:se-resize}
 .maxed .rz{display:none}
+/* The bunny's head sits low in its drawing (ears on top), so lift it to line up with the word. */
+.brand-logo{display:inline-flex;transform:translateY(-4px)}
 .brand{font-size:24px;font-weight:900;letter-spacing:-.5px;color:var(--ink)}
 .row{display:flex;align-items:center;gap:8px}
 .stack{display:flex;flex-direction:column}

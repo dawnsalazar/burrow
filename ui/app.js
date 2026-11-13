@@ -343,7 +343,7 @@ function topbar() {
   const p = S ? Object.assign({}, S.profile, { dark: isDark() }) : { name: '', status: 'online', dark: isDark() };
   const showProfile = S && !S.needsName;
   return `
-    <button class="btn btn-ghost" style="padding:0 8px;gap:12px" data-act="home" aria-label="Burrow home">${ICON.logo}<span class="brand">Burrow</span></button>
+    <button class="btn btn-ghost" style="padding:0 8px;gap:12px" data-act="home" aria-label="Burrow home"><span class="brand-logo">${ICON.logo}</span><span class="brand">Burrow</span></button>
     <div class="row topbar-right">
       ${S && S.update && S.update.available ? `<button class="btn btn-small btn-soft update-pill" data-act="installUpdate" ${S.update.installing ? 'disabled' : ''} title="Install Burrow ${esc(S.update.available)}">${S.update.installing ? '<span class="spinner" aria-hidden="true"></span>Updating…' : ICON.up + 'Update'}</button>` : ''}
       <button class="btn btn-ghost btn-icon" data-act="toggleDark" aria-label="${p.dark ? 'Switch to day mode' : 'Switch to night mode'}" title="${p.dark ? 'Day mode' : 'Night mode'}">${p.dark ? ICON.sun : ICON.moon}</button>
@@ -529,6 +529,19 @@ function friendRows(room) {
   }).join('');
 }
 
+/** Rename (host) / nickname (friend) form shown in place of the room title. */
+function roomRenameInline(r) {
+  const info = S.rooms.find((x) => x.id === r.id) || { hostName: r.name };
+  return `<div class="stack" style="gap:8px;flex:1 1 320px;min-width:0">
+    <label for="rename" class="label">${r.isHost ? 'Rename room' : 'Nickname for this room'}</label>
+    <span class="row" style="gap:8px;flex-wrap:wrap">
+      <input id="rename" class="input" style="flex:1 1 220px;min-width:0" maxlength="40" autocomplete="off" value="${esc(ui.renameDraft)}" placeholder="${esc(info.hostName)}">
+      ${busyButton('Save', 'renameSave', 'rename', 'btn-primary btn-small')}<button class="btn btn-small btn-ghost" data-act="renameCancel">Cancel</button>
+    </span>
+    <span class="muted" style="font-size:14px">${r.isHost ? 'Friends in this room see the new name too.' : `Only you see this. Leave it blank to use “${esc(info.hostName)}”.`}</span>
+  </div>`;
+}
+
 function screenRoom() {
   const r = S.room;
   const needsFix = !!r.needsFix;
@@ -540,11 +553,12 @@ function screenRoom() {
       ${r.state === 'ok' && r.isHost && !r.friends.length ? `<div class="banner good">${ICON.check}Your room is ready! Copy the code and send it to your friends.</div>` : ''}
       ${errorLine()}
       <div class="row" style="justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap">
-        <div class="stack" style="gap:4px"><span class="label">Room</span><h1 class="h1" style="font-size:30px">${esc(r.name)}</h1></div>
+        ${ui.renameFor === r.id ? roomRenameInline(r) : `<div class="stack" style="gap:4px"><span class="label">Room</span>
+          <span class="row" style="gap:6px"><h1 class="h1" style="font-size:30px">${esc(r.name)}</h1>
+          <button class="icon-x" data-act="renameStart" data-id="${esc(r.id)}" aria-label="${r.isHost ? 'Rename room' : 'Change nickname'}" title="${r.isHost ? 'Rename room' : 'Change nickname'}">${ICON.pencil}</button></span></div>`}
         <div class="codebox"><span class="code">${esc(r.code)}</span><button class="btn btn-primary btn-small" data-act="copyCode">${ICON.copy}Copy code</button></div>
       </div>
       <section class="panel" aria-label="Friends in this room">
-        <h2 style="font-size:18px;font-weight:900;margin-bottom:4px">Friends here</h2>
         ${friendRows(r)}
       </section>
     </div>
