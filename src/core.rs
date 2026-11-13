@@ -79,6 +79,15 @@ pub struct RoomInfo {
     pub is_host: bool,
     #[serde(deserialize_with = "lenient_u64")]
     pub last_used: u64,
+    /// Your own name for a friend's room (only you see it). Empty = use the host's name.
+    pub nickname: String,
+}
+
+impl RoomInfo {
+    /// What this PC shows for the room: your nickname for it, else the host's name.
+    pub fn display_name(&self) -> &str {
+        if self.nickname.trim().is_empty() { &self.name } else { &self.nickname }
+    }
 }
 
 /// Older settings stored a date string here; anything that isn't a number becomes 0.
@@ -357,7 +366,10 @@ impl Core {
         rooms.sort_by(|a, b| b.last_used.cmp(&a.last_used));
         let rooms: Vec<Value> = rooms
             .iter()
-            .map(|r| json!({ "id": r.id, "name": r.name, "code": format_code(&r.id), "isHost": r.is_host }))
+            .map(|r| json!({
+                "id": r.id, "name": r.display_name(), "hostName": r.name, "nickname": r.nickname,
+                "code": format_code(&r.id), "isHost": r.is_host,
+            }))
             .collect();
 
         let room = self.s.current_room.as_ref().and_then(|id| self.s.rooms.iter().find(|r| &r.id == id)).map(|cur| {
@@ -397,7 +409,7 @@ impl Core {
                 "adapterName": wanted,
                 "needsFix": self.join_state == "ok" && (self.net_private == Some(false) || adapter_ok == Some(false)),
                 "id": cur.id,
-                "name": cur.name,
+                "name": cur.display_name(),
                 "code": format_code(&cur.id),
                 "isHost": cur.is_host,
                 "state": self.join_state,
@@ -473,7 +485,7 @@ impl Core {
             .create_room_network(&node, &name, subnet)
             .map_err(|_| UserError("Couldn't start a room. Try the check-up.".into()))?;
         let _ = self.zt.authorize(&id, &node);
-        self.s.rooms.push(RoomInfo { id: id.clone(), name, is_host: true, last_used: now_secs() });
+        self.s.rooms.push(RoomInfo { id: id.clone(), name, is_host: true, last_used: now_secs(), ..Default::default() });
         self.enter(&id)
     }
 
@@ -483,7 +495,7 @@ impl Core {
         };
         if !self.s.rooms.iter().any(|r| r.id == id) {
             let hosted_here = self.node.as_deref().is_some_and(|n| id.starts_with(n)) && self.zt.controller_has(&id);
-            self.s.rooms.push(RoomInfo { id: id.clone(), name: "Friend\u{2019}s room".into(), is_host: hosted_here, last_used: now_secs() });
+            self.s.rooms.push(RoomInfo { id: id.clone(), name: "Friend\u{2019}s room".into(), is_host: hosted_here, last_used: now_secs(), ..Default::default() });
         }
         self.enter(&id)
     }
@@ -521,6 +533,30 @@ impl Core {
         self.s.save();
         self.join_state = "none";
         self.my_ip = None;
+    }
+
+    /// Hosts rename the room for everyone (friends' Burrows pick it up from the engine).
+    /// For a friend's room this sets your private nickname; an empty name clears it.
+    pub fn rename_room(&mut self, id: &str, name: &str) -> Result<(), UserError> {
+        let name: String = name.trim().chars().take(40).collect();
+        let Some(room) = self.s.rooms.iter().find(|r| r.id == id).cloned() else {
+            return err("That room isn't in your list anymore.");
+        };
+        if room.is_host {
+            if name.chars().count() < 2 {
+                return err("Pick a room name with at least 2 characters.");
+            }
+            self.zt
+                .rename_room_network(id, &name)
+                .map_err(|_| UserError("Couldn't rename the room. Is the network engine running?".into()))?;
+            if let Some(r) = self.s.rooms.iter_mut().find(|r| r.id == id) {
+                r.name = name;
+            }
+        } else if let Some(r) = self.s.rooms.iter_mut().find(|r| r.id == id) {
+            r.nickname = name;
+        }
+        self.s.save();
+        Ok(())
     }
 
     pub fn forget_room(&mut self, id: &str) {

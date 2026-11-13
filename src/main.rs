@@ -357,6 +357,7 @@ fn on_ipc(body: &str, core: &Arc<Mutex<Core>>, proxy: &EventLoopProxy<UserEvent>
                         c.leave();
                         Ok(())
                     }
+                    "renameRoom" => c.rename_room(args["id"].as_str().unwrap_or(""), args["name"].as_str().unwrap_or("")),
                     "forgetRoom" => {
                         c.forget_room(args["id"].as_str().unwrap_or(""));
                         Ok(())

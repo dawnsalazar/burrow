@@ -123,6 +123,16 @@ main{padding:36px 28px;display:flex;flex-direction:column;gap:28px}
 .toggles label+label{border-top:2px solid var(--line)}
 .toggles input{width:22px;height:22px;accent-color:var(--accent)}
 .room-row{padding:16px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;border-radius:20px;width:100%}
+.theme-light{--danger-ink:#B42D33}
+.theme-dark{--danger-ink:#FF8A8A}
+.room-item{display:flex;gap:6px;align-items:center}
+.menu-wrap{position:relative;flex-shrink:0}
+.icon-x[aria-expanded="true"]{background:var(--bg);color:var(--ink)}
+.room-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:20;min-width:210px;background:var(--surface);border:2px solid var(--line2);border-radius:16px;box-shadow:0 14px 34px var(--shadow);padding:6px;display:flex;flex-direction:column;animation:pop .18s ease-out}
+.room-menu button{font-family:inherit;font-weight:800;font-size:15px;border:none;background:transparent;color:var(--ink);text-align:left;padding:0 12px;min-height:44px;border-radius:10px;display:flex;gap:10px;align-items:center;cursor:pointer;white-space:nowrap}
+.room-menu button:hover,.room-menu button:focus-visible{background:var(--bg);outline:none}
+.room-menu .danger{color:var(--danger-ink)}
+.rename-card{border:2px solid var(--accent);border-radius:20px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;background:var(--surface2)}
 .icon-x{border:none;background:transparent;color:var(--muted);width:44px;height:44px;border-radius:50%;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-family:inherit;font-weight:800}
 .icon-x:hover{background:var(--bg);color:var(--ink)}
 .engine-card{background:var(--accent-soft);border-radius:24px;padding:22px;display:flex;gap:16px;align-items:flex-start}

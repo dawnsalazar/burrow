@@ -161,6 +161,11 @@ impl ZeroTier {
         self.request("GET", &format!("/controller/network/{id}"), None).is_ok()
     }
 
+    pub fn rename_room_network(&self, id: &str, name: &str) -> ZtResult<()> {
+        self.request("POST", &format!("/controller/network/{id}"), Some(&json!({ "name": name })))?;
+        Ok(())
+    }
+
     pub fn delete_room_network(&self, id: &str) -> ZtResult<()> {
         self.request("DELETE", &format!("/controller/network/{id}"), None)?;
         Ok(())

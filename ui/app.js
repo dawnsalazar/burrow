@@ -55,8 +55,8 @@ if (host) {
     busy: null,
     profile: { name: 'Sam', status: 'online', startup: false, notify: true, theme: location.hash ? (look === 'dark' ? 'dark' : 'light') : 'system', avatar: 'blush', color: 'rose', bg: 'lemon' },
     rooms: [
-      { id: 'd0aa9eca277a02f0', name: 'Friday Night Crew', code: 'D0AA-9ECA-277A-02F0', isHost: true },
-      { id: '3f1c22be90d4a7e1', name: 'Maya’s room', code: '3F1C-22BE-90D4-A7E1', isHost: false },
+      { id: 'd0aa9eca277a02f0', name: 'Friday Night Crew', hostName: 'Friday Night Crew', nickname: '', code: 'D0AA-9ECA-277A-02F0', isHost: true },
+      { id: '3f1c22be90d4a7e1', name: 'Maya’s room', hostName: 'Maya’s room', nickname: '', code: '3F1C-22BE-90D4-A7E1', isHost: false },
     ],
     room: null,
     update: { current: '0.1.0', checked: true },
@@ -94,7 +94,9 @@ const ICON = {
   sun: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>',
   moon: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>',
   plus: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--accent-ink)" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
-  arrow: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--peach-ink)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h12M12 6l6 6-6 6"/></svg>',
+  more: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
+  trash: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>',
+  arrow: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--good-ink)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h12M12 6l6 6-6 6"/></svg>',
   copy: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="3"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>',
   check: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>',
   help: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7M12 17h.01"/></svg>',
@@ -208,6 +210,8 @@ function go(screen) {
   ui.screen = screen;
   ui.error = '';
   ui.confirmForget = null;
+  ui.menuFor = null;
+  ui.renameFor = null;
   render();
   const first = document.querySelector('[data-autofocus]');
   if (first) first.focus();
@@ -251,7 +255,21 @@ const actions = {
     if (await act('openRoom', { id }, 'open')) go('room');
   },
   goRoom: () => go('room'),
-  forget: (el) => { ui.confirmForget = el.dataset.id; render(); },
+  menu: (el) => { ui.menuFor = ui.menuFor === el.dataset.id ? null : el.dataset.id; render(); },
+  renameStart: (el) => {
+    const r = S.rooms.find((x) => x.id === el.dataset.id);
+    if (!r) return;
+    ui.menuFor = null; ui.error = '';
+    ui.renameFor = r.id;
+    ui.renameDraft = r.isHost ? r.hostName : (r.nickname || '');
+    render();
+    const i = $('rename'); if (i) { i.focus(); i.select(); }
+  },
+  renameSave: async () => {
+    if (await act('renameRoom', { id: ui.renameFor, name: ui.renameDraft }, 'rename')) { ui.renameFor = null; render(); toast('Saved!'); }
+  },
+  renameCancel: () => { ui.renameFor = null; ui.error = ''; render(); },
+  forget: (el) => { ui.menuFor = null; ui.confirmForget = el.dataset.id; render(); },
   forgetYes: async (el) => { ui.confirmForget = null; await act('forgetRoom', { id: el.dataset.id }, 'forget'); },
   forgetNo: () => { ui.confirmForget = null; render(); },
   leaveRoom: async () => { if (await act('leaveRoom', {}, 'leave')) go('home'); },
@@ -283,6 +301,8 @@ document.addEventListener('dblclick', (e) => {
 });
 
 document.addEventListener('click', (e) => {
+  // A click anywhere outside an open room menu closes it.
+  if (ui.menuFor && !e.target.closest('.menu-wrap')) { ui.menuFor = null; render(); }
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
   if (el.tagName === 'A') e.preventDefault();
@@ -293,6 +313,7 @@ document.addEventListener('input', (e) => {
   const el = e.target;
   if (el.id === 'name') ui.draftName = el.value;
   if (el.id === 'code') ui.code = el.value;
+  if (el.id === 'rename') ui.renameDraft = el.value;
 });
 document.addEventListener('change', (e) => {
   const el = e.target;
@@ -300,8 +321,10 @@ document.addEventListener('change', (e) => {
   if (el.id === 'notify') ui.draftNotify = el.checked;
 });
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && (ui.menuFor || ui.renameFor)) { ui.menuFor = null; ui.renameFor = null; ui.error = ''; render(); return; }
   if (e.key !== 'Enter' || e.target.tagName !== 'INPUT' || e.target.type === 'checkbox') return;
   const id = e.target.id;
+  if (id === 'rename') { actions.renameSave(); return; }
   if (id === 'code') actions.joinRoom();
   if (id === 'name') (ui.screen === 'welcome' ? actions.saveName : actions.saveProfile)();
 });
@@ -397,13 +420,32 @@ function roomRows() {
         <span class="row"><button class="btn btn-small btn-danger" data-act="forgetYes" data-id="${esc(r.id)}">Remove</button><button class="btn btn-small btn-ghost" data-act="forgetNo">Keep</button></span>
       </div>`;
     }
-    return `<div class="row" style="gap:6px">
+    if (ui.renameFor === r.id) {
+      const hint = r.isHost
+        ? 'Friends in this room see the new name too.'
+        : `Only you see this nickname. Leave it blank to use the host’s name, “${esc(r.hostName)}”.`;
+      return `<div class="rename-card">
+        <label for="rename" style="font-size:15px;font-weight:900">${r.isHost ? 'Rename room' : 'Nickname for this room'}</label>
+        <input id="rename" class="input" maxlength="40" autocomplete="off" value="${esc(ui.renameDraft)}" placeholder="${esc(r.hostName)}" data-autofocus>
+        <span class="muted" style="font-size:14px">${hint}</span>
+        ${errorLine()}
+        <span class="row">${busyButton('Save', 'renameSave', 'rename', 'btn-primary btn-small')}<button class="btn btn-small btn-ghost" data-act="renameCancel">Cancel</button></span>
+      </div>`;
+    }
+    const open = ui.menuFor === r.id;
+    return `<div class="room-item">
       <button class="card-click room-row" data-act="openRoom" data-id="${esc(r.id)}" ${ui.working ? 'disabled' : ''}>
         <span class="stack"><span style="font-size:18px;font-weight:900">${esc(r.name)}</span>
         <span class="muted" style="font-size:14px;font-weight:600">${r.isHost ? 'You host this room' : 'Friend’s room'} · ${esc(r.code)}</span></span>
         <span style="font-size:15px;font-weight:800;color:var(--accent-link)">${current ? 'You’re here →' : 'Hop in →'}</span>
       </button>
-      <button class="icon-x" data-act="forget" data-id="${esc(r.id)}" aria-label="Remove ${esc(r.name)}">${ICON.x}</button>
+      <span class="menu-wrap">
+        <button class="icon-x" data-act="menu" data-id="${esc(r.id)}" aria-label="More options for ${esc(r.name)}" aria-haspopup="menu" aria-expanded="${open}">${ICON.more}</button>
+        ${open ? `<span class="room-menu" role="menu">
+          <button role="menuitem" data-act="renameStart" data-id="${esc(r.id)}">${ICON.pencil}${r.isHost ? 'Rename room' : 'Change nickname'}</button>
+          <button role="menuitem" class="danger" data-act="forget" data-id="${esc(r.id)}">${ICON.trash}Remove</button>
+        </span>` : ''}
+      </span>
     </div>`;
   }).join('');
 }
@@ -419,12 +461,12 @@ function screenHome() {
         <span class="muted" style="font-size:16px;line-height:1.45">Get a code to send your friends. Your PC hosts the room.</span>
       </button>
       <button class="card-click stack" style="padding:28px;gap:14px" data-act="openJoin" ${ui.working ? 'disabled' : ''}>
-        <span class="tile-icon" style="background:var(--peach)">${ICON.arrow}</span>
+        <span class="tile-icon" style="background:var(--good-bg)">${ICON.arrow}</span>
         <span style="font-size:22px;font-weight:900">Join Room</span>
         <span class="muted" style="font-size:16px;line-height:1.45">Enter room code to join host.</span>
       </button>
     </div>
-    ${errorLine()}
+    ${ui.renameFor ? '' : errorLine()}
     <div class="stack" style="gap:12px">
       <h2 class="label" style="font-size:15px">Your rooms</h2>
       ${roomRows()}
