@@ -18,6 +18,13 @@ pub struct Hello {
     pub status: String,
     pub game: Option<String>,
     pub room: String,
+    /// Bunny avatar style and color ids (older Burrows don't send them).
+    #[serde(default)]
+    pub avatar: String,
+    #[serde(default)]
+    pub color: String,
+    #[serde(default)]
+    pub bg: String,
 }
 
 pub struct Presence {
@@ -56,6 +63,8 @@ impl Presence {
                 }
                 h.status = if h.status == "away" { "away".into() } else { "online".into() };
                 h.game = h.game.map(|g| clip(&g, 40));
+                (h.avatar, h.color) = crate::core::bunny_or_default(&h.avatar, &h.color);
+                h.bg = crate::core::bunny_bg_or_auto(&h.bg);
                 let key = format!("{}/{}", h.room, h.zt);
                 if let Ok(mut s) = seen.lock() {
                     s.insert(key, (h, Instant::now()));

@@ -50,7 +50,7 @@ if (host) {
     needsName: false,
     engine: { installed: true, setupDone: true, running: true, online: true },
     busy: null,
-    profile: { name: 'Sam', status: 'online', startup: false, notify: true, theme: 'system' },
+    profile: { name: 'Sam', status: 'online', startup: false, notify: true, theme: 'system', avatar: 'blush', color: 'peach' },
     rooms: [{ id: 'd0aa9eca277a02f0', name: 'Friday Night Crew', code: 'D0AA-9ECA-277A-02F0', isHost: true }],
     room: null,
   };
@@ -73,6 +73,8 @@ const ICON = {
   help: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7M12 17h.01"/></svg>',
   pad: '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--tip-icon)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><rect x="2" y="7" width="20" height="11" rx="5.5"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="16" cy="11" r="1" fill="var(--tip-icon)"/><circle cx="18" cy="14" r="1" fill="var(--tip-icon)"/></svg>',
   globe: '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="var(--accent-ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>',
+  match: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5E5778" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.7M20 12a8 8 0 0 1-13.7 5.7M17.7 3v3.4h-3.4M6.3 21v-3.4h3.4"/></svg>',
+  pencil: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20z"/></svg>',
   up: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
   min: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 7h9"/></svg>',
   max: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="2.5" width="9" height="9" rx="2.5"/></svg>',
@@ -81,6 +83,65 @@ const ICON = {
   x: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 };
 const DOTS = { online: '#1F9E70', away: '#E0A100', invisible: '#A9A3BC' };
+
+// ---------------------------------------------------------------- bunny avatars
+// Ids match BUNNY_STYLES / BUNNY_COLORS in src/core.rs (friends' ids arrive over the network).
+const BUNNY_STYLES = [['classic', 'Classic'], ['floppy', 'Floppy'], ['sleepy', 'Sleepy'], ['bow', 'Bow'], ['shades', 'Shades'], ['blush', 'Blushy']];
+const BUNNY_COLORS = {
+  grape:  { label: 'Grape',  head: '#6A4CD6', ear: '#B9A7FF', bg: '#ECE6FF', eye: '#FFFFFF' },
+  peach:  { label: 'Peach',  head: '#EE7F5C', ear: '#FFC4AE', bg: '#FFE6DC', eye: '#FFFFFF' },
+  mint:   { label: 'Mint',   head: '#24A57A', ear: '#9BE3C8', bg: '#DDF5EA', eye: '#FFFFFF' },
+  sky:    { label: 'Sky',    head: '#3A86DB', ear: '#A9D0FF', bg: '#DCEBFF', eye: '#FFFFFF' },
+  butter: { label: 'Butter', head: '#DDA126', ear: '#FFE08A', bg: '#FFF3CC', eye: '#FFFFFF' },
+  rose:   { label: 'Rose',   head: '#DC4F93', ear: '#FFB3D6', bg: '#FFE1EF', eye: '#FFFFFF' },
+  cocoa:  { label: 'Cocoa',  head: '#875640', ear: '#D2A68C', bg: '#F1E3DA', eye: '#FFFFFF' },
+  snow:   { label: 'Snow',   head: '#FAF8FF', ear: '#FFFFFF', bg: '#D9D4E6', eye: '#2B2540' },
+};
+const INNER_EAR = '#FFD9C7';
+// Badge backgrounds (BUNNY_BGS in src/core.rs). '' means "match the bunny color".
+const BUNNY_BGS = {
+  lilac:   { label: 'Lilac',   color: '#ECE6FF' },
+  blush:   { label: 'Blush',   color: '#FFE1EF' },
+  apricot: { label: 'Apricot', color: '#FFE6DC' },
+  lemon:   { label: 'Lemon',   color: '#FFF3CC' },
+  mint:    { label: 'Mint',    color: '#DDF5EA' },
+  sky:     { label: 'Sky',     color: '#DCEBFF' },
+  cloud:   { label: 'Cloud',   color: '#EEEBF4' },
+  night:   { label: 'Night',   color: '#2B2540' },
+};
+const badgeColor = (color, bg) => (BUNNY_BGS[bg] || {}).color || (BUNNY_COLORS[color] || BUNNY_COLORS.grape).bg;
+
+function bunnyArt(style, color) {
+  const c = BUNNY_COLORS[color] || BUNNY_COLORS.grape;
+  const outline = color === 'snow' ? ' stroke="#CFC8DE" stroke-width="0.8"' : '';
+  // Ears share the head color so they stand out against the badge's tinted background.
+  const ear = (cx, cy, rot) => {
+    const t = rot ? ` transform="rotate(${rot} ${cx} ${cy})"` : '';
+    return `<ellipse cx="${cx}" cy="${cy}" rx="4.5" ry="9" fill="${c.head}"${outline}${t}/><ellipse cx="${cx}" cy="${cy}" rx="2" ry="6" fill="${INNER_EAR}"${t}/>`;
+  };
+  // Floppy ears hang down the sides of the head; the head is drawn over their tops.
+  const ears = style === 'floppy' ? ear(8.6, 22, 22) + ear(31.4, 22, -22) : ear(14, 10, 0) + ear(26, 10, 0);
+  let face;
+  if (style === 'sleepy') {
+    face = `<path d="M13.3 24q2.2 2 4.4 0M22.3 24q2.2 2 4.4 0" fill="none" stroke="${c.eye}" stroke-width="1.6" stroke-linecap="round"/>`;
+  } else if (style === 'shades') {
+    face = '<rect x="10.5" y="20.8" width="8.4" height="5.2" rx="2.4" fill="#211C30"/><rect x="21.1" y="20.8" width="8.4" height="5.2" rx="2.4" fill="#211C30"/><path d="M18.9 22.6h2.2" stroke="#211C30" stroke-width="1.4"/><path d="M12 22.4l2.2-.9" stroke="#fff" stroke-width=".9" stroke-linecap="round" opacity=".7"/>';
+  } else {
+    face = `<circle cx="15.5" cy="23.5" r="2" fill="${c.eye}"/><circle cx="24.5" cy="23.5" r="2" fill="${c.eye}"/>`;
+  }
+  let extra = '';
+  if (style === 'bow') extra = '<path d="M6.5 12.5l5.5 2.6-5.5 2.6z M17.5 12.5L12 15.1l5.5 2.6z" fill="#FF6FA5"/><circle cx="12" cy="15.1" r="1.7" fill="#E0457F"/>';
+  if (style === 'blush') extra = `<ellipse cx="11.8" cy="28.2" rx="2.4" ry="1.4" fill="#FF8FB1" opacity=".85"/><ellipse cx="28.2" cy="28.2" rx="2.4" ry="1.4" fill="#FF8FB1" opacity=".85"/><path d="M17.8 30.6q2.2 1.8 4.4 0" fill="none" stroke="${c.eye}" stroke-width="1.3" stroke-linecap="round"/>`;
+  return `${ears}<circle cx="20" cy="25" r="13" fill="${c.head}"${outline}/>${face}<ellipse cx="20" cy="28.5" rx="2.4" ry="1.6" fill="${INNER_EAR}"/>${extra}`;
+}
+
+/** A bunny in a round badge. */
+function bunny(style, color, size, bg) {
+  // Frame each style around its face: upright ears need room above, floppy ears don't,
+  // so the head (centered at 20,25 in the drawing) lands in the middle of the badge either way.
+  const vb = style === 'floppy' ? '-1 4 42 42' : '-3 1.5 46 46';
+  return `<span class="bunny" style="width:${size}px;height:${size}px;background:${badgeColor(color, bg)}"><svg width="${size}" height="${size}" viewBox="${vb}" aria-hidden="true">${bunnyArt(style, color)}</svg></span>`;
+}
 
 // ---------------------------------------------------------------- day / night
 // "system" follows Windows' app theme (Settings > Personalization > Colors) and switches live.
@@ -134,11 +195,17 @@ const actions = {
     if (ui.screen !== 'profile') ui.profileFrom = ui.screen;
     ui.draftName = S.profile.name; ui.draftStatus = S.profile.status;
     ui.draftStartup = S.profile.startup; ui.draftNotify = S.profile.notify;
+    ui.draftAvatar = S.profile.avatar || 'classic'; ui.draftColor = S.profile.color || 'grape'; ui.draftBg = S.profile.bg || '';
+    ui.showPicker = false;
     go('profile');
   },
   closeProfile: () => go(ui.profileFrom || 'home'),
+  togglePicker: () => { ui.showPicker = !ui.showPicker; render(); },
+  pickBunny: (el) => { ui.draftAvatar = el.dataset.v; render(); },
+  pickColor: (el) => { ui.draftColor = el.dataset.v; render(); },
+  pickBg: (el) => { ui.draftBg = el.dataset.v; render(); },
   saveProfile: async () => {
-    const ok = await act('saveProfile', { name: ui.draftName, status: ui.draftStatus, startup: ui.draftStartup, notify: ui.draftNotify }, 'save');
+    const ok = await act('saveProfile', { name: ui.draftName, status: ui.draftStatus, startup: ui.draftStartup, notify: ui.draftNotify, avatar: ui.draftAvatar, color: ui.draftColor, bg: ui.draftBg }, 'save');
     if (ok) { toast('Saved!'); go(ui.profileFrom || 'home'); }
   },
   saveName: async () => {
@@ -231,7 +298,7 @@ function topbar() {
       <button class="btn btn-ghost btn-icon" data-act="toggleDark" aria-label="${p.dark ? 'Switch to day mode' : 'Switch to night mode'}" title="${p.dark ? 'Day mode' : 'Night mode'}">${p.dark ? ICON.sun : ICON.moon}</button>
       ${showProfile ? `
       <button class="btn btn-ghost" style="padding:0 14px 0 6px;gap:10px;border-radius:999px;color:var(--ink)" data-act="openProfile" aria-label="Your profile and settings">
-        <span class="avatar-blank" style="width:38px;height:38px">${ICON.person(30)}</span>
+        ${bunny(p.avatar, p.color, 38, p.bg)}
         <span class="dot" style="margin-left:-18px;margin-top:24px;border:2px solid var(--ring);background:${DOTS[p.status] || DOTS.online}"></span>
         <span style="font-size:16px;font-weight:900">${esc(p.name)}</span>
       </button>` : ''}
@@ -255,7 +322,7 @@ function busyButton(label, act, working, cls) {
 
 function screenWelcome() {
   return `<main><div class="narrow stack" style="gap:20px;text-align:center;align-items:center">
-    <span class="avatar-blank" style="width:96px;height:96px">${ICON.person(76)}</span>
+    ${bunny('classic', 'grape', 96)}
     <h1 class="h1">Hi! What should friends call you?</h1>
     <p class="lead">This is the name your friends see when you're in a room together.</p>
     <label for="name" class="sr">Your name</label>
@@ -321,13 +388,13 @@ function screenHome() {
     <div class="grid2">
       <button class="card-click stack" style="padding:28px;gap:14px" data-act="createRoom" ${ui.working ? 'disabled' : ''}>
         <span class="tile-icon" style="background:var(--accent-soft)">${ui.working === 'create' ? '<span class="spinner" style="color:var(--accent-ink)"></span>' : ICON.plus}</span>
-        <span style="font-size:22px;font-weight:900">Start a room</span>
+        <span style="font-size:22px;font-weight:900">Create Room</span>
         <span class="muted" style="font-size:16px;line-height:1.45">Get a code to send your friends. Your PC hosts the room.</span>
       </button>
       <button class="card-click stack" style="padding:28px;gap:14px" data-act="openJoin" ${ui.working ? 'disabled' : ''}>
         <span class="tile-icon" style="background:var(--peach)">${ICON.arrow}</span>
-        <span style="font-size:22px;font-weight:900">Join a friend</span>
-        <span class="muted" style="font-size:16px;line-height:1.45">Got a code? Pop it in and you're in their room.</span>
+        <span style="font-size:22px;font-weight:900">Join Room</span>
+        <span class="muted" style="font-size:16px;line-height:1.45">Enter room code to join host.</span>
       </button>
     </div>
     ${errorLine()}
@@ -364,17 +431,25 @@ function friendRows(room) {
     return `<div class="stack" style="align-items:center;gap:10px;padding:24px 12px;text-align:center">
       <span class="${s.cls === 'warn' ? 'pulse' : ''}" style="font-size:17px;font-weight:800;color:var(--muted)">${esc(s.text)}</span></div>`;
   }
+  // You, first, so you can see your own bunny in the room too.
+  const p = S.profile;
+  const myActivity = S.myGame ? `Playing ${S.myGame}` : p.status === 'away' ? 'Away' : p.status === 'invisible' ? 'Invisible to friends' : 'In the lobby';
+  const me = `<div class="friend">
+      <div class="row" style="gap:14px">${bunny(p.avatar, p.color, 48, p.bg)}
+      <div class="stack"><span style="font-size:17px;font-weight:900">${esc(p.name)} <span class="muted" style="font-weight:700">(you)</span></span><span class="muted" style="font-size:14px;font-weight:600">${esc(myActivity)}</span></div></div>
+      <span class="chip k-wait">${room.isHost ? 'Host' : 'Here'}</span>
+    </div>`;
   if (!room.friends.length) {
-    return `<div class="stack" style="align-items:center;gap:10px;padding:24px 12px;text-align:center">
+    return me + `<div class="stack" style="align-items:center;gap:10px;padding:20px 12px 8px;text-align:center">
       <span class="pulse" style="font-size:17px;font-weight:800;color:var(--muted)">Waiting for friends to hop in…</span>
       <span class="muted" style="font-size:15px">${room.isHost ? 'Send them the room code. They’ll pop up here the moment they join.' : 'Friends show up here once their Burrow is in the room too.'}</span></div>`;
   }
-  return room.friends.map((f) => {
+  return me + room.friends.map((f) => {
     const key = room.id + '/' + f.name;
     const fresh = !ui.seenFriends.has(key);
     ui.seenFriends.add(key);
     return `<div class="friend${fresh ? ' pop' : ''}">
-      <div class="row" style="gap:14px"><span class="avatar" style="background:${esc(f.color)}">${esc(f.initial)}</span>
+      <div class="row" style="gap:14px">${bunny(f.avatar, f.bunnyColor, 48, f.bunnyBg)}
       <div class="stack"><span style="font-size:17px;font-weight:900">${esc(f.name)}</span><span class="muted" style="font-size:14px;font-weight:600">${esc(f.activity)}</span></div></div>
       <span class="chip k-${esc(f.kind)}"><span class="dot" style="width:9px;height:9px;background:currentColor"></span>${esc(f.statusText)}</span>
     </div>`;
@@ -481,9 +556,32 @@ function screenProfile() {
     `<button class="btn btn-small" data-act="status" data-v="${v}" aria-pressed="${ui.draftStatus === v}"><span class="dot" style="background:${DOTS[v]}"></span>${l}</button>`).join('');
   return `<main><div class="narrow stack" style="gap:24px">
     <div class="row" style="gap:20px;flex-wrap:wrap">
-      <span class="avatar-blank" style="width:96px;height:96px">${ICON.person(76)}</span>
-      <h1 class="h1" style="font-size:30px">Your profile</h1>
+      <button class="portrait" data-act="togglePicker" aria-expanded="${ui.showPicker}" aria-label="Change your bunny" title="Change your bunny">
+        ${bunny(ui.draftAvatar, ui.draftColor, 104, ui.draftBg)}<span class="portrait-edit" aria-hidden="true">${ICON.pencil}</span>
+      </button>
+      <div class="stack" style="gap:4px"><h1 class="h1" style="font-size:30px">Your profile</h1>
+      <span class="muted" style="font-size:15px">${ui.showPicker ? 'Pick a bunny and a color. Friends see it next to your name.' : 'Click your bunny to change it.'}</span></div>
     </div>
+    ${ui.showPicker ? `<div class="picker">
+    <div class="stack" style="gap:10px">
+      <span style="font-size:15px;font-weight:900">Bunny</span>
+      <div class="bunny-grid" role="group" aria-label="Bunny style">${BUNNY_STYLES.map(([v, l]) =>
+        `<button class="bunny-pick" data-act="pickBunny" data-v="${v}" aria-pressed="${ui.draftAvatar === v}" aria-label="${l} bunny">${bunny(v, ui.draftColor, 56, ui.draftBg)}<span>${l}</span></button>`).join('')}</div>
+    </div>
+    <div class="stack" style="gap:10px">
+      <span style="font-size:15px;font-weight:900">Bunny color</span>
+      <div class="swatches" role="group" aria-label="Bunny color">${Object.entries(BUNNY_COLORS).map(([v, c]) =>
+        `<button class="swatch" data-act="pickColor" data-v="${v}" aria-pressed="${ui.draftColor === v}" aria-label="${c.label} bunny" title="${c.label}" style="background:${c.head}"></button>`).join('')}</div>
+    </div>
+    <div class="stack" style="gap:10px">
+      <span style="font-size:15px;font-weight:900">Background</span>
+      <div class="swatches" role="group" aria-label="Background color">
+        <button class="swatch swatch-match" data-act="pickBg" data-v="" aria-pressed="${!ui.draftBg}" aria-label="Match the bunny" title="Match the bunny" style="background:${badgeColor(ui.draftColor, '')}">${ICON.match}</button>
+        ${Object.entries(BUNNY_BGS).map(([v, b]) =>
+          `<button class="swatch" data-act="pickBg" data-v="${v}" aria-pressed="${ui.draftBg === v}" aria-label="${b.label} background" title="${b.label}" style="background:${b.color}"></button>`).join('')}
+      </div>
+    </div>
+    </div>` : ''}
     <div class="stack" style="gap:8px">
       <label for="name" style="font-size:15px;font-weight:900">Username</label>
       <input id="name" class="input" maxlength="20" autocomplete="off" value="${esc(ui.draftName)}">

@@ -23,11 +23,41 @@ pub struct Profile {
     pub notify: bool,
     /// "system" (follow Windows), "light" or "dark".
     pub theme: String,
+    /// Bunny avatar: one of BUNNY_STYLES, in one of BUNNY_COLORS.
+    pub avatar: String,
+    pub color: String,
+    /// Badge background behind the bunny: one of BUNNY_BGS, or "" to match the bunny color.
+    pub bg: String,
+}
+
+pub const BUNNY_BGS: &[&str] = &["lilac", "blush", "apricot", "lemon", "mint", "sky", "cloud", "night"];
+
+pub fn bunny_bg_or_auto(bg: &str) -> String {
+    if BUNNY_BGS.contains(&bg) { bg.to_string() } else { String::new() }
+}
+
+pub const BUNNY_STYLES: &[&str] = &["classic", "floppy", "sleepy", "bow", "shades", "blush"];
+pub const BUNNY_COLORS: &[&str] = &["grape", "peach", "mint", "sky", "butter", "rose", "cocoa", "snow"];
+
+/// Keeps avatar ids from the network or disk to the known set.
+pub fn bunny_or_default(style: &str, color: &str) -> (String, String) {
+    let s = if BUNNY_STYLES.contains(&style) { style } else { BUNNY_STYLES[0] };
+    let c = if BUNNY_COLORS.contains(&color) { color } else { BUNNY_COLORS[0] };
+    (s.to_string(), c.to_string())
 }
 
 impl Default for Profile {
     fn default() -> Self {
-        Profile { name: String::new(), status: "online".into(), startup: false, notify: true, theme: "system".into() }
+        Profile {
+            name: String::new(),
+            status: "online".into(),
+            startup: false,
+            notify: true,
+            theme: "system".into(),
+            avatar: "classic".into(),
+            color: "grape".into(),
+            bg: String::new(),
+        }
     }
 }
 
@@ -302,6 +332,9 @@ impl Core {
                         status: self.s.profile.status.clone(),
                         game: games::detect().map(|g| g.name.to_string()),
                         room: id.clone(),
+                        avatar: self.s.profile.avatar.clone(),
+                        color: self.s.profile.color.clone(),
+                        bg: self.s.profile.bg.clone(),
                     };
                     self.presence.send(&hello, b);
                 }
@@ -342,7 +375,11 @@ impl Core {
                         (None, "away") => "Away".to_string(),
                         _ => "In the lobby".to_string(),
                     };
+                    let (avatar, color) = bunny_or_default(&f.avatar, &f.color);
                     friends.push(json!({
+                        "avatar": avatar,
+                        "bunnyColor": color,
+                        "bunnyBg": bunny_bg_or_auto(&f.bg),
                         "name": f.name,
                         "initial": f.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default(),
                         "color": AVATAR_COLORS[(hash as usize) % AVATAR_COLORS.len()],
@@ -380,7 +417,12 @@ impl Core {
                 "online": self.internet,
             },
             "busy": self.busy,
-            "profile": { "name": p.name, "status": p.status, "startup": p.startup, "notify": p.notify, "theme": p.theme },
+            "profile": {
+                "name": p.name, "status": p.status, "startup": p.startup, "notify": p.notify, "theme": p.theme,
+                "avatar": bunny_or_default(&p.avatar, &p.color).0, "color": bunny_or_default(&p.avatar, &p.color).1,
+                "bg": bunny_bg_or_auto(&p.bg),
+            },
+            "myGame": if self.join_state == "ok" { games::detect().map(|g| g.name) } else { None },
             "rooms": rooms,
             "room": room,
         })
@@ -403,6 +445,12 @@ impl Core {
         }
         if let Some(v) = a["notify"].as_bool() {
             self.s.profile.notify = v;
+        }
+        if let (Some(s), Some(c)) = (a["avatar"].as_str(), a["color"].as_str()) {
+            (self.s.profile.avatar, self.s.profile.color) = bunny_or_default(s, c);
+        }
+        if let Some(bg) = a["bg"].as_str() {
+            self.s.profile.bg = bunny_bg_or_auto(bg);
         }
         self.s.save();
         Ok(())
