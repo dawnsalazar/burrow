@@ -4,13 +4,18 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 
-use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_CANCELLED, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, GetLastError, BOOL, ERROR_ALREADY_EXISTS, ERROR_CANCELLED, HWND, INVALID_HANDLE_VALUE, LPARAM, RECT,
+};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::Threading::{CreateMutexW, GetExitCodeProcess, WaitForSingleObject, INFINITE};
 use windows_sys::Win32::UI::Shell::{ShellExecuteExW, ShellExecuteW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
-use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, SetForegroundWindow, ShowWindow, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, FindWindowW, GetWindowRect, GetWindowTextW, SetForegroundWindow, ShowWindow, SW_HIDE, SW_RESTORE,
+    SW_SHOW, SW_SHOWNORMAL,
+};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub const WINDOW_TITLE: &str = "Burrow";
@@ -213,14 +218,33 @@ pub fn claim_single_instance() -> bool {
     }
 }
 
+/// Shows the already-running Burrow's main window. Other windows share the "Burrow" title (the
+/// tray icon's hidden helper is a few pixels wide), so this looks for the big one specifically.
 pub fn bring_existing_to_front() {
-    let title = wide(WINDOW_TITLE);
+    unsafe extern "system" fn visit(hwnd: HWND, found: LPARAM) -> BOOL {
+        let mut buf = [0u16; 64];
+        let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        if len > 0 && String::from_utf16_lossy(&buf[..len as usize]) == WINDOW_TITLE {
+            let mut r: RECT = std::mem::zeroed();
+            if GetWindowRect(hwnd, &mut r) != 0 && r.right - r.left >= 300 && r.bottom - r.top >= 300 {
+                *(found as *mut HWND) = hwnd;
+                return 0; // stop: this is the main window
+            }
+        }
+        1
+    }
     unsafe {
-        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
-        if !hwnd.is_null() {
-            ShowWindow(hwnd, SW_SHOW);
-            ShowWindow(hwnd, SW_RESTORE);
-            SetForegroundWindow(hwnd);
+        let mut found: HWND = std::ptr::null_mut();
+        EnumWindows(Some(visit), &mut found as *mut HWND as LPARAM);
+        if found.is_null() {
+            // Fall back to the first window with the title.
+            let title = wide(WINDOW_TITLE);
+            found = FindWindowW(std::ptr::null(), title.as_ptr());
+        }
+        if !found.is_null() {
+            ShowWindow(found, SW_SHOW);
+            ShowWindow(found, SW_RESTORE);
+            SetForegroundWindow(found);
         }
     }
 }

@@ -105,7 +105,7 @@ fn main() {
             }
             .expect("response")
         })
-        .with_url("burrow://localhost/index.html")
+        .with_url(if dark { "burrow://localhost/index.html?theme=dark" } else { "burrow://localhost/index.html?theme=light" })
         .with_background_color(bg)
         .with_devtools(cfg!(debug_assertions))
         .with_navigation_handler(|url| url.starts_with("burrow://") || url.starts_with("http://burrow.localhost"))

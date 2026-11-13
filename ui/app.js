@@ -394,7 +394,7 @@ function roomRows() {
     if (ui.confirmForget === r.id) {
       return `<div class="banner warn" style="justify-content:space-between">
         <span>Remove "${esc(r.name)}"?${r.isHost ? ' Friends won’t be able to use this code anymore.' : ''}</span>
-        <span class="row"><button class="btn btn-small btn-primary" data-act="forgetYes" data-id="${esc(r.id)}">Remove</button><button class="btn btn-small btn-ghost" data-act="forgetNo">Keep</button></span>
+        <span class="row"><button class="btn btn-small btn-danger" data-act="forgetYes" data-id="${esc(r.id)}">Remove</button><button class="btn btn-small btn-ghost" data-act="forgetNo">Keep</button></span>
       </div>`;
     }
     return `<div class="row" style="gap:6px">
@@ -639,8 +639,21 @@ const SCREENS = { welcome: screenWelcome, engine: screenEngine, home: screenHome
 
 // ---------------------------------------------------------------- render (keeps focus and caret while typing)
 let lastTop = '', lastMain = '';
+function hideSplash() {
+  if (ui.splashDone) return;
+  ui.splashDone = true;
+  // Keep the hopping bunny up for at least ~0.8 s so it reads as a loading screen, not a flicker.
+  setTimeout(() => {
+    const s = $('splash');
+    if (!s) return;
+    s.classList.add('gone');
+    setTimeout(() => s.remove(), 400);
+  }, Math.max(0, 800 - performance.now()));
+}
+
 function render() {
   if (!S) return;
+  hideSplash();
   document.body.className = isDark() ? 'theme-dark' : 'theme-light';
   const screen = currentScreen();
   const top = topbar();
