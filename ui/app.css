@@ -125,6 +125,8 @@ main{padding:36px 28px;display:flex;flex-direction:column;gap:28px}
 .room-row{padding:16px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;border-radius:20px;width:100%}
 .theme-light{--danger-ink:#B42D33}
 .theme-dark{--danger-ink:#FF8A8A}
+.back-btn{align-self:flex-start;gap:6px;padding:0 14px 0 8px;margin:-12px 0 -12px -8px;color:var(--muted)}
+.back-btn:hover{color:var(--ink)}
 .room-item{display:flex;gap:6px;align-items:center}
 .menu-wrap{position:relative;flex-shrink:0}
 .icon-x[aria-expanded="true"]{background:var(--bg);color:var(--ink)}

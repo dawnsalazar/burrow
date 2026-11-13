@@ -103,6 +103,7 @@ const ICON = {
   pad: '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--tip-icon)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><rect x="2" y="7" width="20" height="11" rx="5.5"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="16" cy="11" r="1" fill="var(--tip-icon)"/><circle cx="18" cy="14" r="1" fill="var(--tip-icon)"/></svg>',
   globe: '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="var(--accent-ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>',
   match: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5E5778" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.7M20 12a8 8 0 0 1-13.7 5.7M17.7 3v3.4h-3.4M6.3 21v-3.4h3.4"/></svg>',
+  back: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   pencil: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20z"/></svg>',
   up: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
   min: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 7h9"/></svg>',
@@ -452,7 +453,10 @@ function roomRows() {
 
 function screenHome() {
   return `<main>
-    ${S.room ? `<div class="banner good" style="justify-content:space-between"><span>You're in ${esc(S.room.name)}</span><button class="btn btn-small btn-primary" data-act="goRoom">Go to room</button></div>` : ''}
+    ${S.room ? `<div class="banner good" style="justify-content:space-between">
+      <span>${S.room.isHost ? `You’re hosting “${esc(S.room.name)}”` : `You’re in “${esc(S.room.name)}”`}</span>
+      <span class="row"><button class="btn btn-small btn-primary" data-act="goRoom">Go to room</button>${busyButton('Leave room', 'leaveRoom', 'leave', 'btn-small btn-danger')}</span>
+    </div>` : ''}
     ${!S.engine.running ? `<div class="banner bad">The network engine isn't running. <button class="btn btn-small btn-soft" data-act="setupEngine">Fix it</button></div>` : ''}
     <div class="grid2">
       <button class="card-click stack" style="padding:28px;gap:14px" data-act="createRoom" ${ui.working ? 'disabled' : ''}>
@@ -528,7 +532,9 @@ function friendRows(room) {
 function screenRoom() {
   const r = S.room;
   const needsFix = !!r.needsFix;
-  return `<main><div class="room-layout">
+  return `<main>
+    <button class="btn btn-ghost btn-small back-btn" data-act="home">${ICON.back}Back</button>
+    <div class="room-layout">
     <div class="room-main">
       ${needsFix ? `<div class="banner warn" style="justify-content:space-between"><span>One quick setup so games see this room as “${esc(r.adapterName)}” and can find your friends. Windows will ask once.</span>${busyButton('Fix it for me', 'fixNetwork', 'fix', 'btn-primary btn-small')}</div>` : ''}
       ${r.state === 'ok' && r.isHost && !r.friends.length ? `<div class="banner good">${ICON.check}Your room is ready! Copy the code and send it to your friends.</div>` : ''}
@@ -593,6 +599,7 @@ function screenHelp() {
     `A direct link to ${f.name} isn’t possible (often their internet provider shares one address between many homes), so traffic goes through a relay. It still works, just a little slower.`, 'relay', 'Relayed · fine')));
   const problems = !e.online || !e.running || r.state !== 'ok' || r.needsFix;
   return `<main style="max-width:780px">
+    <button class="btn btn-ghost btn-small back-btn" data-act="goRoom">${ICON.back}Back to room</button>
     <div class="stack" style="gap:8px"><h1 class="h1">Connection check-up</h1>
     <p class="lead">${problems ? 'Here’s what we found. Anything with a button, Burrow can fix for you.' : 'Everything looks good. You’re ready to play!'}</p></div>
     ${errorLine()}
