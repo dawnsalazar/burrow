@@ -4,3 +4,4 @@
 /csharp-version/obj/
 /csharp-version/dist/
 *.tmp
+/outreach/

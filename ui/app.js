@@ -45,16 +45,39 @@ if (host) {
   };
   host.postMessage({ id: 0, cmd: 'ready' });
 } else {
-  // Opened outside the app (design preview): show sample data.
+  // Opened outside the app (design preview, screenshots): sample data only.
+  // index.html#home, #room or #profile picks a scene; add "-dark" for night mode, e.g. #room-dark.
+  const [scene, look] = (location.hash.slice(1) || 'home').split('-');
   S = {
     needsName: false,
     engine: { installed: true, setupDone: true, running: true, online: true },
     busy: null,
-    profile: { name: 'Sam', status: 'online', startup: false, notify: true, theme: 'system', avatar: 'blush', color: 'peach' },
-    rooms: [{ id: 'd0aa9eca277a02f0', name: 'Friday Night Crew', code: 'D0AA-9ECA-277A-02F0', isHost: true }],
+    profile: { name: 'Sam', status: 'online', startup: false, notify: true, theme: location.hash ? (look === 'dark' ? 'dark' : 'light') : 'system', avatar: 'blush', color: 'rose', bg: 'lemon' },
+    rooms: [
+      { id: 'd0aa9eca277a02f0', name: 'Friday Night Crew', code: 'D0AA-9ECA-277A-02F0', isHost: true },
+      { id: '3f1c22be90d4a7e1', name: 'Maya’s room', code: '3F1C-22BE-90D4-A7E1', isHost: false },
+    ],
     room: null,
+    update: { current: '0.1.0', checked: true },
   };
-  setTimeout(render, 0);
+  if (scene === 'room') {
+    S.myGame = 'Stardew Valley';
+    S.room = {
+      id: 'd0aa9eca277a02f0', name: 'Friday Night Crew', code: 'D0AA-9ECA-277A-02F0', isHost: true, state: 'ok',
+      ip: '10.147.20.5', netPrivate: true, needsFix: false, adapterOk: true, adapterName: 'Burrow - Friday Night Crew',
+      game: { name: 'Stardew Valley', tip: 'Open Co-op, then Join LAN Game. Your friends’ farms show up there.' },
+      friends: [
+        { name: 'Maya', avatar: 'floppy', bunnyColor: 'peach', bunnyBg: 'blush', activity: 'Playing Stardew Valley', kind: 'direct', statusText: 'Direct · 18 ms' },
+        { name: 'Theo', avatar: 'shades', bunnyColor: 'sky', bunnyBg: 'lemon', activity: 'Playing Stardew Valley', kind: 'direct', statusText: 'Direct · 31 ms' },
+        { name: 'Jun', avatar: 'sleepy', bunnyColor: 'mint', bunnyBg: '', activity: 'In the lobby', kind: 'relay', statusText: 'Relayed · 64 ms' },
+      ],
+    };
+    ui.screen = 'room';
+  }
+  setTimeout(() => {
+    render();
+    if (scene === 'profile') { actions.openProfile(); ui.showPicker = true; render(); }
+  }, 0);
 }
 
 // ---------------------------------------------------------------- helpers
@@ -571,7 +594,7 @@ function screenProfile() {
     <div class="stack" style="gap:10px">
       <span style="font-size:15px;font-weight:900">Bunny color</span>
       <div class="swatches" role="group" aria-label="Bunny color">${Object.entries(BUNNY_COLORS).map(([v, c]) =>
-        `<button class="swatch" data-act="pickColor" data-v="${v}" aria-pressed="${ui.draftColor === v}" aria-label="${c.label} bunny" title="${c.label}" style="background:${c.head}"></button>`).join('')}</div>
+        `<button class="swatch${v === 'snow' ? ' swatch-light' : ''}" data-act="pickColor" data-v="${v}" aria-pressed="${ui.draftColor === v}" aria-label="${c.label} bunny" title="${c.label}" style="background:${c.head}"></button>`).join('')}</div>
     </div>
     <div class="stack" style="gap:10px">
       <span style="font-size:15px;font-weight:900">Background</span>

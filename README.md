@@ -1,23 +1,57 @@
-# Burrow
+# Burrow 🐰
 
-Play LAN games with friends, anywhere. No port forwarding, no router settings, no accounts.
+**Play LAN games with friends, anywhere.** No port forwarding, no router settings, no accounts.
 
-Start a room, send your friends the code, and your PCs act like they're on the same home
-network, so games' "LAN" and "Direct Connect" options just work.
+Create a room, send your friends the code, and your PCs act like they're on the same home
+network, so games' **LAN** and **Direct Connect** options just work.
+
+## Download
+
+Grab **`Burrow.exe`** from the [latest release](https://github.com/dawnsalazar/burrow/releases/latest)
+and run it. It's a single file of about 1 MB, with nothing to unzip.
+
+The first time you open it, Burrow:
+
+1. asks what your friends should call you
+2. sets up the network engine for you (Windows asks once if Burrow can make changes; pick **Yes**)
+
+That's it. Burrow keeps itself up to date.
+
+> **"Windows protected your PC"?** Burrow isn't code-signed yet, so Windows SmartScreen may warn
+> the first time. Click **More info**, then **Run anyway**.
+
+## Using it
+
+- **Create Room** gives you a room code like `D0AA-9ECA-277A-02F0`. Send it to your friends.
+- **Join Room**: paste a friend's code to hop into their room.
+- In the room you'll see everyone's bunny, what they're playing, and whether you're connected
+  **Direct** (fastest) or **Relayed** (still works, a little slower).
+- Start your game and use its LAN or Direct Connect option. If it asks for an IP address, use
+  the **LAN address** Burrow shows.
+- If something's off, **Something not working?** runs a friendly check-up. Its
+  **Fix it for me** button sorts out the usual Windows problem (games hidden on a "Public" network).
+  It also renames the network so games list it as "Burrow - your room".
+- Pick your bunny (6 styles, 8 colors, 8 backgrounds) by clicking your portrait in your profile.
+  Burrow follows Windows' light or dark mode, or you can choose.
+
+The host needs Burrow open to let new friends in. While you're in a room, closing the window keeps
+Burrow in the tray (the bunny icon) so friends can still reach you.
 
 ## How it works
 
 - **Engine:** Burrow runs on [ZeroTier](https://github.com/zerotier/ZeroTierOne), an open-source
-  networking engine. On first launch Burrow installs it quietly (one Windows permission prompt).
-- **Rooms:** the host's PC runs the room network itself, using ZeroTier's built-in controller.
-  The room code is the network ID. Anyone with the code is let in while the host has Burrow open.
-- **Friends list:** each Burrow broadcasts a small "hello" (name, status, current game) on the
-  room's network (UDP 47820), so friends show up by name without a server.
-- **Windows setup:** one click marks the room network as Private and renames it to
-  "Burrow - <room>", so games can see each other and list the network by a friendly name.
-- **Updates:** Burrow checks this repo's latest GitHub release and offers a newer `Burrow.exe`.
+  networking engine. Burrow installs it quietly in the background, with no ZeroTier windows or account.
+- **Rooms:** the host's PC runs the room itself, using ZeroTier's built-in controller, so there's no
+  Burrow server. The room code is the network ID. Anyone with the code is let in while the host
+  has Burrow open.
+- **Friends list:** each Burrow sends a small "hello" over the room's network (UDP 47820) with
+  its name, bunny and current game, so friends show up without a server.
+- **Firewall:** Burrow only opens its own small rules, limited to Burrow room addresses
+  (`10.147.0.0/16`).
+- **Updates:** Burrow checks this repo's latest GitHub release a few seconds after it opens and
+  every 6 hours. It only installs files from this repo's releases.
 
-## Building
+## Building from source
 
 Needs Rust (`stable-x86_64-pc-windows-gnu`) and WinLibs MinGW (for `dlltool`):
 
@@ -27,16 +61,26 @@ winget install BrechtSanders.WinLibs.POSIX.UCRT
 .\build.ps1
 ```
 
-The result is a single `dist\Burrow.exe` (about 1 MB). Microsoft's WebView2 loader is embedded
-in it (`src\webview_loader.rs`).
+The result is a single `dist\Burrow.exe`. Microsoft's WebView2 loader is embedded in it
+(see `src\webview_loader.rs`). The interface is plain HTML/CSS/JS in `ui\`.
 
-## Releasing an update
+### Releasing an update
 
 1. Bump `version` in `Cargo.toml`.
 2. Run `.\build.ps1`.
-3. Make a GitHub release tagged `v<version>` with `dist\Burrow.exe` attached:
-   `gh release create v0.1.1 dist\Burrow.exe --title "Burrow 0.1.1" --notes "What changed"`
+3. Publish a release tagged `v<version>` with `dist\Burrow.exe` attached:
+
+   ```powershell
+   gh release create v0.1.1 dist\Burrow.exe --title "Burrow 0.1.1" --notes "What changed"
+   ```
 
 Everyone's Burrow picks it up within a few hours, or right away from **Profile > Check for updates**.
 
-`csharp-version/` holds the first prototype (C#/.NET). It isn't used anymore.
+## Project layout
+
+| Path | What's there |
+| --- | --- |
+| `src/` | The Windows app (Rust: tao + wry + tray-icon) |
+| `ui/` | The interface (HTML, CSS, JavaScript) |
+| `vendor/` | Microsoft's redistributable `WebView2Loader.dll`, embedded at build time |
+| `csharp-version/` | The first prototype (C#/.NET), kept for reference and no longer used |

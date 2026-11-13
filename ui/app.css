@@ -83,6 +83,7 @@ h1,h2,p{margin:0}
 .swatches{display:flex;flex-wrap:wrap;gap:10px}
 .swatch{width:44px;height:44px;border-radius:50%;border:3px solid var(--surface);box-shadow:0 0 0 2px var(--line2);cursor:pointer;transition:transform .12s}
 .swatch:hover{transform:scale(1.08)}
+.swatch-light{border-color:#DCD6E8}
 .swatch-match{display:inline-flex;align-items:center;justify-content:center}
 .swatch[aria-pressed="true"]{box-shadow:0 0 0 3px var(--accent)}
 .avatar{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:18px;color:#2B2540;flex-shrink:0}
