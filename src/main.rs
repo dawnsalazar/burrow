@@ -4,6 +4,7 @@ mod core;
 mod games;
 mod helper;
 mod presence;
+mod service;
 mod sys;
 mod updater;
 mod webview_loader;
@@ -55,6 +56,10 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--helper") {
         std::process::exit(helper::run(&args[1..]) as i32);
+    }
+    if args.first().map(String::as_str) == Some("--service") {
+        service::run();
+        return;
     }
     updater::cleanup();
     // Right after an update the old copy may still be closing: give it a few seconds.
@@ -329,6 +334,23 @@ fn on_ipc(body: &str, core: &Arc<Mutex<Core>>, proxy: &EventLoopProxy<UserEvent>
                 r
             }
             "fixNetwork" => core::fix_network(&core),
+            "uninstall" => {
+                let (c2, p2) = (core.clone(), proxy.clone());
+                let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let d2 = done.clone();
+                std::thread::spawn(move || {
+                    while !d2.load(std::sync::atomic::Ordering::Relaxed) {
+                        push_state(&c2, &p2, false);
+                        std::thread::sleep(Duration::from_millis(300));
+                    }
+                });
+                let r = core::uninstall(&core, args["engine"].as_bool() == Some(true));
+                done.store(true, std::sync::atomic::Ordering::Relaxed);
+                if r.is_ok() {
+                    let _ = proxy.send_event(UserEvent::Quit);
+                }
+                r
+            }
             "checkUpdate" => {
                 updater::check();
                 Ok(())

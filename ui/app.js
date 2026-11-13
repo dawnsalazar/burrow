@@ -228,7 +228,7 @@ const actions = {
     ui.draftName = S.profile.name; ui.draftStatus = S.profile.status;
     ui.draftStartup = S.profile.startup; ui.draftNotify = S.profile.notify;
     ui.draftAvatar = S.profile.avatar || 'classic'; ui.draftColor = S.profile.color || 'grape'; ui.draftBg = S.profile.bg || '';
-    ui.showPicker = false;
+    ui.showPicker = false; ui.confirmUninstall = false; ui.nameHint = '';
     go('profile');
   },
   closeProfile: () => go(ui.profileFrom || 'home'),
@@ -236,15 +236,19 @@ const actions = {
   pickBunny: (el) => { ui.draftAvatar = el.dataset.v; render(); },
   pickColor: (el) => { ui.draftColor = el.dataset.v; render(); },
   pickBg: (el) => { ui.draftBg = el.dataset.v; render(); },
-  saveProfile: async () => {
-    const ok = await act('saveProfile', { name: ui.draftName, status: ui.draftStatus, startup: ui.draftStartup, notify: ui.draftNotify, avatar: ui.draftAvatar, color: ui.draftColor, bg: ui.draftBg }, 'save');
-    if (ok) { toast('Saved!'); go(ui.profileFrom || 'home'); }
+  // The bunny is the one setting with its own Save (it only shows once something changed).
+  saveAvatar: async () => {
+    if (await act('saveProfile', { avatar: ui.draftAvatar, color: ui.draftColor, bg: ui.draftBg }, 'saveAvatar')) {
+      ui.showPicker = false; render(); toast('Bunny saved!');
+    }
   },
+  uninstallAsk: () => { ui.confirmUninstall = true; ui.uninstallEngine = ui.uninstallEngine !== false; render(); },
+  uninstallCancel: () => { ui.confirmUninstall = false; ui.error = ''; render(); },
+  uninstallGo: async () => { await act('uninstall', { engine: ui.uninstallEngine !== false }, 'uninstall'); },
   saveName: async () => {
     const ok = await act('saveProfile', { name: ui.draftName }, 'save');
     if (ok) go('home');
   },
-  status: (el) => { ui.draftStatus = el.dataset.v; render(); },
   setupEngine: async () => { await act('setupEngine', {}, 'setup'); },
   learnMore: () => call('openLink', { url: 'https://github.com/zerotier/ZeroTierOne' }),
   createRoom: async () => { if (await act('createRoom', {}, 'create')) go('room'); },
@@ -285,6 +289,23 @@ const actions = {
   fixNetwork: async () => { if (await act('fixNetwork', {}, 'fix')) toast('Fixed!'); },
 };
 
+// Settings apply as soon as they change; a small toast confirms each save.
+let nameTimer;
+async function applySetting(fields) {
+  const r = await call('saveProfile', fields);
+  if (!r.ok) { ui.error = r.error || 'Couldn’t save that.'; render(); return false; }
+  ui.error = '';
+  toast('Saved');
+  return true;
+}
+async function saveNameSetting() {
+  const name = (ui.draftName || '').trim();
+  if (!S || name === S.profile.name) return;
+  if (name.length < 2) { ui.nameHint = 'Names need at least 2 characters.'; render(); return; }
+  ui.nameHint = '';
+  await applySetting({ name });
+}
+
 async function copyText(text, done) {
   try { await navigator.clipboard.writeText(text); toast(done); }
   catch { toast('Couldn’t copy. Select it and press Ctrl+C.'); }
@@ -312,14 +333,20 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('input', (e) => {
   const el = e.target;
-  if (el.id === 'name') ui.draftName = el.value;
+  if (el.id === 'name') {
+    ui.draftName = el.value;
+    // In settings the name saves itself shortly after you stop typing.
+    if (currentScreen() === 'profile') { clearTimeout(nameTimer); nameTimer = setTimeout(saveNameSetting, 800); }
+  }
   if (el.id === 'code') ui.code = el.value;
   if (el.id === 'rename') ui.renameDraft = el.value;
 });
 document.addEventListener('change', (e) => {
   const el = e.target;
-  if (el.id === 'startup') ui.draftStartup = el.checked;
-  if (el.id === 'notify') ui.draftNotify = el.checked;
+  if (el.id === 'startup') { ui.draftStartup = el.checked; applySetting({ startup: el.checked }); }
+  if (el.id === 'notify') { ui.draftNotify = el.checked; applySetting({ notify: el.checked }); }
+  if (el.id === 'uninstallEngine') ui.uninstallEngine = el.checked;
+  if (el.id === 'name' && currentScreen() === 'profile') { clearTimeout(nameTimer); saveNameSetting(); }
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && (ui.menuFor || ui.renameFor)) { ui.menuFor = null; ui.renameFor = null; ui.error = ''; render(); return; }
@@ -327,7 +354,10 @@ document.addEventListener('keydown', (e) => {
   const id = e.target.id;
   if (id === 'rename') { actions.renameSave(); return; }
   if (id === 'code') actions.joinRoom();
-  if (id === 'name') (ui.screen === 'welcome' ? actions.saveName : actions.saveProfile)();
+  if (id === 'name') {
+    if (currentScreen() === 'welcome') actions.saveName();
+    else { clearTimeout(nameTimer); saveNameSetting(); e.target.blur(); }
+  }
 });
 
 // ---------------------------------------------------------------- screens
@@ -513,9 +543,7 @@ function friendRows(room) {
       <span class="chip k-wait">${room.isHost ? 'Host' : 'Here'}</span>
     </div>`;
   if (!room.friends.length) {
-    return me + `<div class="stack" style="align-items:center;gap:10px;padding:20px 12px 8px;text-align:center">
-      <span class="pulse" style="font-size:17px;font-weight:800;color:var(--muted)">Waiting for friends to hop in…</span>
-      <span class="muted" style="font-size:15px">${room.isHost ? 'Send them the room code. They’ll pop up here the moment they join.' : 'Friends show up here once their Burrow is in the room too.'}</span></div>`;
+    return me + `<p class="muted" style="font-size:15px;text-align:center;padding:16px 12px 6px">Friends will show up here as they join.</p>`;
   }
   return me + room.friends.map((f) => {
     const key = room.id + '/' + f.name;
@@ -532,7 +560,7 @@ function friendRows(room) {
 /** Rename (host) / nickname (friend) form shown in place of the room title. */
 function roomRenameInline(r) {
   const info = S.rooms.find((x) => x.id === r.id) || { hostName: r.name };
-  return `<div class="stack" style="gap:8px;flex:1 1 320px;min-width:0">
+  return `<div class="stack room-rename" style="gap:8px">
     <label for="rename" class="label">${r.isHost ? 'Rename room' : 'Nickname for this room'}</label>
     <span class="row" style="gap:8px;flex-wrap:wrap">
       <input id="rename" class="input" style="flex:1 1 220px;min-width:0" maxlength="40" autocomplete="off" value="${esc(ui.renameDraft)}" placeholder="${esc(info.hostName)}">
@@ -549,10 +577,10 @@ function screenRoom() {
     <button class="btn btn-ghost btn-small back-btn" data-act="home">${ICON.back}Back</button>
     <div class="room-layout">
     <div class="room-main">
-      ${needsFix ? `<div class="banner warn" style="justify-content:space-between"><span>One quick setup so games see this room as “${esc(r.adapterName)}” and can find your friends. Windows will ask once.</span>${busyButton('Fix it for me', 'fixNetwork', 'fix', 'btn-primary btn-small')}</div>` : ''}
+      ${needsFix ? `<div class="banner warn" style="justify-content:space-between"><span>One quick setup so games see this room as “${esc(r.adapterName)}” and can find your friends. Windows will ask once${S.engine.helper ? '' : ', and after that Burrow sets up new rooms by itself'}.</span>${busyButton('Fix it for me', 'fixNetwork', 'fix', 'btn-primary btn-small')}</div>` : ''}
       ${r.state === 'ok' && r.isHost && !r.friends.length ? `<div class="banner good">${ICON.check}Your room is ready! Copy the code and send it to your friends.</div>` : ''}
       ${errorLine()}
-      <div class="row" style="justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap">
+      <div class="room-head">
         ${ui.renameFor === r.id ? roomRenameInline(r) : `<div class="stack" style="gap:4px"><span class="label">Room</span>
           <span class="row" style="gap:6px"><h1 class="h1" style="font-size:30px">${esc(r.name)}</h1>
           <button class="icon-x" data-act="renameStart" data-id="${esc(r.id)}" aria-label="${r.isHost ? 'Rename room' : 'Change nickname'}" title="${r.isHost ? 'Rename room' : 'Change nickname'}">${ICON.pencil}</button></span></div>`}
@@ -642,8 +670,6 @@ function aboutBlock() {
 }
 
 function screenProfile() {
-  const seg = [['online', 'Online'], ['away', 'Away'], ['invisible', 'Invisible']].map(([v, l]) =>
-    `<button class="btn btn-small" data-act="status" data-v="${v}" aria-pressed="${ui.draftStatus === v}"><span class="dot" style="background:${DOTS[v]}"></span>${l}</button>`).join('');
   return `<main><div class="narrow stack" style="gap:24px">
     <div class="row" style="gap:20px;flex-wrap:wrap">
       <button class="portrait" data-act="togglePicker" aria-expanded="${ui.showPicker}" aria-label="Change your bunny" title="Change your bunny">
@@ -671,16 +697,12 @@ function screenProfile() {
           `<button class="swatch" data-act="pickBg" data-v="${v}" aria-pressed="${ui.draftBg === v}" aria-label="${b.label} background" title="${b.label}" style="background:${b.color}"></button>`).join('')}
       </div>
     </div>
+    ${avatarDirty() ? `<div class="row">${busyButton('Save', 'saveAvatar', 'saveAvatar', 'btn-primary btn-small')}</div>` : ''}
     </div>` : ''}
     <div class="stack" style="gap:8px">
       <label for="name" style="font-size:15px;font-weight:900">Username</label>
       <input id="name" class="input" maxlength="20" autocomplete="off" value="${esc(ui.draftName)}">
-      <span class="muted" style="font-size:14px">This is what friends see in rooms.</span>
-    </div>
-    <div class="stack" style="gap:8px">
-      <span style="font-size:15px;font-weight:900">Show me as</span>
-      <div class="seg" role="group" aria-label="Show me as">${seg}</div>
-      ${ui.draftStatus === 'invisible' ? '<span class="muted" style="font-size:14px">You can still play, but friends won’t see your name in the room.</span>' : ''}
+      ${ui.nameHint ? `<span class="err" style="font-size:14px">${esc(ui.nameHint)}</span>` : '<span class="muted" style="font-size:14px">This is what friends see in rooms.</span>'}
     </div>
     <div class="stack" style="gap:8px">
       <span style="font-size:15px;font-weight:900">Look</span>
@@ -691,11 +713,41 @@ function screenProfile() {
       <label>Start Burrow when Windows starts<input type="checkbox" id="startup" ${ui.draftStartup ? 'checked' : ''}></label>
       <label>Let me know when a friend joins<input type="checkbox" id="notify" ${ui.draftNotify ? 'checked' : ''}></label>
     </div>
-    ${errorLine()}
-    <div class="row" style="gap:12px;flex-wrap:wrap">${busyButton('Save', 'saveProfile', 'save', 'btn-primary')}<button class="btn btn-ghost" data-act="closeProfile">Cancel</button></div>
+    ${ui.confirmUninstall ? '' : errorLine()}
     ${aboutBlock()}
     <p class="muted" style="font-size:14px;line-height:1.5">Burrow uses ZeroTier, a free, open-source networking engine. <a href="#" data-act="learnMore">Learn more</a></p>
+    ${uninstallBlock()}
   </div></main>`;
+}
+
+function avatarDirty() {
+  const p = S.profile;
+  return ui.draftAvatar !== (p.avatar || 'classic') || ui.draftColor !== (p.color || 'grape') || (ui.draftBg || '') !== (p.bg || '');
+}
+
+function uninstallBlock() {
+  if (!ui.confirmUninstall) {
+    return `<div style="border-top:2px solid var(--line);padding-top:20px">
+      <button class="btn btn-danger" data-act="uninstallAsk">Uninstall Burrow</button></div>`;
+  }
+  const working = ui.working === 'uninstall';
+  return `<div class="uninstall-card" role="alertdialog" aria-labelledby="un-h">
+    <h2 id="un-h" style="font-size:20px;font-weight:900">Uninstall Burrow?</h2>
+    <p style="font-size:15px;line-height:1.5">This removes Burrow from this PC:</p>
+    <ul class="steps" style="color:inherit">
+      <li>Leaves your rooms, and closes the ones you host (their codes stop working)</li>
+      <li>Removes the Burrow Helper, Burrow's firewall rules and your Burrow settings</li>
+      <li>Deletes Burrow.exe after it closes</li>
+    </ul>
+    <label class="row" style="gap:10px;font-weight:800;cursor:pointer">
+      <input type="checkbox" id="uninstallEngine" ${ui.uninstallEngine !== false ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--accent)">
+      Also remove the ZeroTier engine
+    </label>
+    <p class="muted" style="font-size:14px">Uncheck that if you use ZeroTier for anything else. Windows will ask once.</p>
+    ${working && S.busy ? `<div class="banner warn"><span class="spinner" aria-hidden="true"></span>${esc(S.busy)}</div>` : ''}
+    ${errorLine()}
+    <div class="row" style="gap:10px">${busyButton('Uninstall', 'uninstallGo', 'uninstall', 'btn-danger')}<button class="btn btn-ghost" data-act="uninstallCancel" ${working ? 'disabled' : ''}>Cancel</button></div>
+  </div>`;
 }
 
 const SCREENS = { welcome: screenWelcome, engine: screenEngine, home: screenHome, join: screenJoin, room: screenRoom, help: screenHelp, profile: screenProfile };

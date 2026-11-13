@@ -113,6 +113,9 @@ impl ZeroTier {
     pub fn status(&self) -> ZtResult<Value> {
         self.request("GET", "/status", None)
     }
+    pub fn networks(&self) -> ZtResult<Value> {
+        self.request("GET", "/network", None)
+    }
     pub fn network(&self, id: &str) -> ZtResult<Value> {
         self.request("GET", &format!("/network/{id}"), None)
     }

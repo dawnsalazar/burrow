@@ -125,6 +125,8 @@ impl Settings {
                 let _ = std::fs::rename(&tmp, Self::path());
             }
         }
+        // Tell the Burrow Helper service which networks are Burrow rooms.
+        crate::service::publish_rooms(&self.rooms.iter().map(|r| r.id.clone()).collect::<Vec<_>>());
     }
 }
 
@@ -199,6 +201,8 @@ impl Core {
             seen_friends: HashSet::new(),
             new_friends: Vec::new(),
         };
+        // "Show me as" (away/invisible) was removed: everyone is simply online.
+        c.s.profile.status = "online".into();
         if c.s.setup_exe != sys::exe_path().to_string_lossy() {
             c.s.engine_setup_done = false;
         }
@@ -407,7 +411,10 @@ impl Core {
             json!({
                 "adapterOk": adapter_ok,
                 "adapterName": wanted,
-                "needsFix": self.join_state == "ok" && (self.net_private == Some(false) || adapter_ok == Some(false)),
+                // With the helper installed, give it a moment to fix a fresh room before asking.
+                "needsFix": self.join_state == "ok"
+                    && (self.net_private == Some(false) || adapter_ok == Some(false))
+                    && !(crate::service::installed() && self.join_started.elapsed() < Duration::from_secs(30)),
                 "id": cur.id,
                 "name": cur.display_name(),
                 "code": format_code(&cur.id),
@@ -426,6 +433,7 @@ impl Core {
                 "installed": sys::engine_installed(),
                 "setupDone": self.s.engine_setup_done && self.zt.has_token(),
                 "running": self.engine_up,
+                "helper": crate::service::installed(),
                 "online": self.internet,
             },
             "busy": self.busy,
@@ -442,12 +450,15 @@ impl Core {
 
     // ------------------------------------------------------------ quick commands (run under the lock)
 
+    /// Saves whichever profile fields are given; settings apply one at a time as they change.
     pub fn save_profile(&mut self, a: &Value) -> Result<(), UserError> {
-        let name = a["name"].as_str().unwrap_or("").trim().to_string();
-        if name.chars().count() < 2 || name.chars().count() > 20 {
-            return err("Pick a name with 2 to 20 characters.");
+        if let Some(name) = a["name"].as_str() {
+            let name = name.trim().to_string();
+            if name.chars().count() < 2 || name.chars().count() > 20 {
+                return err("Pick a name with 2 to 20 characters.");
+            }
+            self.s.profile.name = name;
         }
-        self.s.profile.name = name;
         if let Some(st @ ("online" | "away" | "invisible")) = a["status"].as_str() {
             self.s.profile.status = st.to_string();
         }
@@ -622,6 +633,71 @@ pub fn setup_engine(core: &Arc<Mutex<Core>>) -> Result<(), UserError> {
     result
 }
 
+/// Removes Burrow from this PC. Rooms are left (hosted ones closed) while the engine still runs,
+/// the elevated helper removes the service, Program Files copy, firewall rules and optionally
+/// ZeroTier, and a small cleanup script deletes the settings folder and this exe once Burrow exits.
+pub fn uninstall(core: &Arc<Mutex<Core>>, remove_engine: bool) -> Result<(), UserError> {
+    {
+        let mut c = core.lock().map_err(|_| UserError("Burrow got confused. Please restart it.".into()))?;
+        c.busy = Some("Leaving your rooms\u{2026}".into());
+        let rooms = c.s.rooms.clone();
+        c.s.current_room = None;
+        for r in &rooms {
+            let _ = c.zt.leave(&r.id);
+            if r.is_host {
+                let _ = c.zt.delete_room_network(&r.id);
+            }
+        }
+        sys::set_startup(false);
+    }
+    let set_busy = |t: Option<&str>| {
+        if let Ok(mut c) = core.lock() {
+            c.busy = t.map(str::to_string);
+        }
+    };
+    set_busy(Some("Waiting for Windows to say it's okay\u{2026}"));
+    let result = match sys::run_elevated(&["uninstall", if remove_engine { "engine" } else { "keep" }]) {
+        None => err("Windows needs your OK to remove Burrow. Try again and pick Yes."),
+        Some(_) => {
+            schedule_self_delete();
+            Ok(())
+        }
+    };
+    set_busy(None);
+    result
+}
+
+/// Burrow can't delete its own exe while running, so a hidden script waits for it to exit,
+/// then removes the settings folder and the exe, then itself.
+fn schedule_self_delete() {
+    use std::os::windows::process::CommandExt;
+    let pid = std::process::id();
+    let exe = sys::exe_path();
+    let app_dir = sys::app_dir();
+    let script = std::env::temp_dir().join(format!("burrow-uninstall-{pid}.cmd"));
+    let text = format!(
+        "@echo off\r\n\
+         :wait\r\n\
+         tasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)\r\n\
+         for /L %%i in (1,1,10) do (if exist \"{dir}\" (rmdir /s /q \"{dir}\" & ping -n 2 127.0.0.1 >nul))\r\n\
+         del /f /q \"{exe}\" \"{old}\" \"{new}\" >nul 2>&1\r\n\
+         del /f /q \"%~f0\"\r\n",
+        dir = app_dir.display(),
+        exe = exe.display(),
+        old = exe.with_extension("old").display(),
+        new = exe.with_extension("new").display(),
+    );
+    if std::fs::write(&script, text).is_ok() {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        let _ = std::process::Command::new("cmd.exe")
+            .arg("/c")
+            .arg(&script)
+            .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+            .spawn();
+    }
+}
+
 pub fn fix_network(core: &Arc<Mutex<Core>>) -> Result<(), UserError> {
     let target = core.lock().ok().and_then(|c| {
         let id = c.s.current_room.clone()?;
@@ -629,7 +705,9 @@ pub fn fix_network(core: &Arc<Mutex<Core>>) -> Result<(), UserError> {
         Some((c.room_mac.clone()?, sys::adapter_name_for(&room.name)))
     });
     let Some((mac, name)) = target else { return err("Join a room first, and wait until you're connected.") };
-    match sys::run_elevated(&["fixnet", &mac, &name]) {
+    // First time: also install the Burrow Helper, so later rooms fix themselves.
+    let mode = if crate::service::installed() { "fixnet" } else { "installhelper" };
+    match sys::run_elevated(&[mode, &mac, &name]) {
         None => return err("Windows needs your OK for this fix. Try again and pick Yes."),
         Some(helper::OK) | Some(helper::NOT_STICKING) | Some(_) => {}
     };

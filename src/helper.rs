@@ -5,7 +5,7 @@ use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use crate::{presence, sys, zt};
+use crate::{presence, service, sys, zt};
 
 pub const OK: u32 = 0;
 pub const BAD_ARGS: u32 = 1;
@@ -20,7 +20,12 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub fn run(args: &[String]) -> u32 {
     match args.first().map(String::as_str) {
         Some("setup") if args.len() >= 2 => setup(&args[1], args.get(2).map(String::as_str)),
-        Some("fixnet") if args.len() >= 3 => fix_network(&args[1], &args[2]),
+        Some("fixnet") if args.len() >= 3 => fix_adapter(&args[1], &args[2]),
+        Some("uninstall") => uninstall(args.get(1).map(String::as_str) == Some("engine")),
+        Some("installhelper") if args.len() >= 3 => {
+            install_service();
+            fix_adapter(&args[1], &args[2])
+        }
         _ => BAD_ARGS,
     }
 }
@@ -64,7 +69,97 @@ fn setup(token_dest: &str, msi: Option<&str>) -> u32 {
     }
 
     add_firewall_rules();
+    install_service();
     OK
+}
+
+/// Installs (or refreshes) the Burrow Helper service from a copy of this exe in Program Files,
+/// where only administrators can change it, and opens %ProgramData%\Burrow so the app can list
+/// its rooms there. Returns whether the service is installed afterwards.
+pub fn install_service() -> bool {
+    let program_files = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
+    let dir = std::path::Path::new(&program_files).join("Burrow");
+    let dest = dir.join("BurrowHelper.exe");
+    let _ = std::fs::create_dir_all(&dir);
+
+    let already = service::installed();
+    if already {
+        sc(&["stop", service::NAME]);
+    }
+    // The old helper may take a moment to exit and release its exe.
+    let mut copied = false;
+    for _ in 0..40 {
+        if std::fs::copy(sys::exe_path(), &dest).is_ok() {
+            copied = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    if !copied && !dest.exists() {
+        return false;
+    }
+
+    let shared = service::shared_dir();
+    let _ = std::fs::create_dir_all(&shared);
+    // Users (by SID, so it works in any language) may write the room list.
+    let _ = Command::new("icacls.exe")
+        .arg(&shared)
+        .args(["/grant", "*S-1-5-32-545:(OI)(CI)M", "/T", "/Q"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+
+    let bin = format!("\"{}\" --service", dest.display());
+    if already {
+        sc(&["config", service::NAME, "binPath=", &bin, "start=", "auto"]);
+    } else {
+        sc(&["create", service::NAME, "binPath=", &bin, "start=", "auto", "DisplayName=", "Burrow Helper"]);
+    }
+    sc(&["description", service::NAME, "Keeps Burrow room networks private and named, so games can find friends."]);
+    sc(&["failure", service::NAME, "reset=", "86400", "actions=", "restart/5000/restart/5000/restart/30000"]);
+    sc(&["start", service::NAME]);
+    service::installed()
+}
+
+/// Removes everything Burrow put outside the user's own folders: the helper service and its
+/// Program Files copy, the shared room list, Burrow's firewall rules, and (if asked) the ZeroTier
+/// engine Burrow installed. The app removes the per-user parts itself.
+fn uninstall(remove_engine: bool) -> u32 {
+    if service::installed() {
+        sc(&["stop", service::NAME]);
+        std::thread::sleep(Duration::from_secs(2));
+        sc(&["delete", service::NAME]);
+    }
+    let program_files = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
+    let dir = std::path::Path::new(&program_files).join("Burrow");
+    for _ in 0..20 {
+        if !dir.exists() || std::fs::remove_dir_all(&dir).is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let _ = std::fs::remove_dir_all(service::shared_dir());
+    sys::powershell("Get-NetFirewallRule -Group 'Burrow' -ErrorAction SilentlyContinue | Remove-NetFirewallRule");
+
+    if remove_engine {
+        // ZeroTier One's MSI product code, from Windows' list of installed programs.
+        let (_, out) = sys::powershell(
+            "$k = Get-ChildItem 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall' -ErrorAction SilentlyContinue | \
+             Get-ItemProperty | Where-Object { $_.DisplayName -like 'ZeroTier One*' -and $_.PSChildName -match '^\\{[0-9A-Fa-f-]+\\}$' } | Select-Object -First 1; \
+             if ($k) { $k.PSChildName }",
+        );
+        let code = out.trim();
+        if code.starts_with('{') && code.ends_with('}') && code.len() == 38 {
+            let _ = Command::new("msiexec.exe")
+                .args(["/x", code, "/qn", "/norestart"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .status();
+        }
+    }
+    OK
+}
+
+fn sc(args: &[&str]) {
+    let _ = Command::new("sc.exe").args(args).creation_flags(CREATE_NO_WINDOW).status();
 }
 
 fn signed_by_zerotier(path: &str) -> bool {
@@ -90,9 +185,13 @@ fn add_firewall_rules() {
 
 /// Makes a room's virtual adapter game-friendly: renames it so games show "Burrow - <room>"
 /// instead of "ZeroTier One [...]", and marks it a Private network so games can see each other.
-fn fix_network(mac: &str, wanted_name: &str) -> u32 {
+pub fn fix_adapter(mac: &str, wanted_name: &str) -> u32 {
     // Only accept exactly what Burrow itself would produce.
-    if !sys::valid_mac(mac) || !wanted_name.starts_with("Burrow") || sys::adapter_name_for(&wanted_name.replacen("Burrow - ", "", 1)) != wanted_name {
+    let name_ok = wanted_name == "Burrow"
+        || wanted_name
+            .strip_prefix("Burrow - ")
+            .is_some_and(|room| sys::adapter_name_for(room) == wanted_name);
+    if !sys::valid_mac(mac) || !name_ok {
         return BAD_ARGS;
     }
     let name = wanted_name.replace('\'', "''");
