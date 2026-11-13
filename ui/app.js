@@ -137,9 +137,9 @@ function bunnyArt(style, color) {
 
 /** A bunny in a round badge. */
 function bunny(style, color, size, bg) {
-  // Frame each style around its face: upright ears need room above, floppy ears don't,
-  // so the head (centered at 20,25 in the drawing) lands in the middle of the badge either way.
-  const vb = style === 'floppy' ? '-1 4 42 42' : '-3 1.5 46 46';
+  // Upright bunnies are framed whole (ear tips inside the circle), with the head roughly centered;
+  // floppy bunnies have no ears on top, so their face sits right in the middle.
+  const vb = style === 'floppy' ? '-1 4 42 42' : '-4 -3 48 48';
   return `<span class="bunny" style="width:${size}px;height:${size}px;background:${badgeColor(color, bg)}"><svg width="${size}" height="${size}" viewBox="${vb}" aria-hidden="true">${bunnyArt(style, color)}</svg></span>`;
 }
 
