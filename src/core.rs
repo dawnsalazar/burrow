@@ -712,6 +712,10 @@ pub fn fix_network(core: &Arc<Mutex<Core>>) -> Result<(), UserError> {
         Some(helper::OK) | Some(helper::NOT_STICKING) | Some(_) => {}
     };
     // Trust what Windows reports now, not just the helper's exit code.
+    // The helper may have just been installed: hand it the room list right away.
+    if let Ok(c) = core.lock() {
+        c.s.save();
+    }
     let state = sys::room_adapter_state(&mac);
     let fixed = state.0 == Some(true)
         && state.1.as_ref().is_some_and(|n| n == &name || n.starts_with(&format!("{name} ")));
