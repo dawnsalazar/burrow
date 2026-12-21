@@ -1,0 +1,12 @@
+# Advisories that don't affect Burrow's Windows exe, with the reason for each.
+# Re-check these whenever the dependencies change.
+[advisories]
+ignore = [
+  # curve25519-dalek 4.x: the bug is only in the AVX-512 backend, which needs a nightly
+  # compiler. Burrow is built with stable Rust. Fixing it needs ed25519-dalek's next major version.
+  "RUSTSEC-2026-0620",
+  # glib: Linux-only dependency of the window library; not compiled into the Windows exe.
+  "RUSTSEC-2024-0429",
+  # rand 0.7.3: only pulled in on Linux; the Windows build uses rand 0.8.8 (already fixed).
+  "RUSTSEC-2026-0097",
+]
