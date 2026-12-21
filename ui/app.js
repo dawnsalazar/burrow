@@ -59,7 +59,7 @@ if (host) {
       { id: '3f1c22be90d4a7e1', name: 'Maya’s room', hostName: 'Maya’s room', nickname: '', code: '3F1C-22BE-90D4-A7E1', isHost: false },
     ],
     room: null,
-    update: { current: '0.1.0', checked: true },
+    update: { current: '0.8.0', checked: true },
   };
   if (scene === 'welcome') { S.needsName = true; S.profile.name = ''; }
   if (scene === 'engine') { S.engine = { installed: false, setupDone: false, running: false, online: true }; }
