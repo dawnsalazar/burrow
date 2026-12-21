@@ -9,7 +9,7 @@
 Create a room, send your friends the code, and your PCs act like they're on the same home
 network, so games' **LAN** and **Direct Connect** options just work.
 
-🔒 Wondering if it's safe? Read [Security, honestly](#security-honestly) below.
+🔒 Wondering if it's safe? Read [Security](#security) below.
 
 ## Download
 
@@ -57,7 +57,7 @@ Burrow in the tray (the bunny icon) so friends can still reach you.
 - **Updates:** Burrow checks this repo's latest GitHub release a few seconds after it opens and
   every 6 hours. It only installs files from this repo's releases that carry a valid signature.
 
-## Security, honestly
+## Security
 
 Burrow is a free hobby project made by one person. **No one has professionally audited it.**
 This section says plainly what Burrow does, what protects you, and what doesn't yet, so you can

@@ -1,7 +1,7 @@
 # Security policy
 
 What Burrow does, what protects you and what its known limits are is all in
-[Security, honestly](README.md#security-honestly) on the front page.
+[Security](README.md#security) on the front page.
 
 ## Reporting a problem
 
