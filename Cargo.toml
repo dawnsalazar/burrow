@@ -6,7 +6,7 @@ description = "Play LAN games with friends, anywhere."
 publish = false
 
 [dependencies]
-tao = "0.30"
+tao = "0.37"
 wry = "0.47"
 tray-icon = "0.19"
 serde = { version = "1", features = ["derive"] }
