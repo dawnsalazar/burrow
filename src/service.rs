@@ -109,10 +109,21 @@ pub fn run() {
     }
 }
 
+/// The current room list, cleaned up, as file text (for carrying over when the helper is refreshed).
+pub fn valid_room_list() -> String {
+    read_rooms().into_iter().map(|id| format!("{id}\n")).collect()
+}
+
 fn read_rooms() -> HashSet<String> {
-    std::fs::read_to_string(rooms_file())
+    // Written by an unprivileged app, so treat it as untrusted: small, ids only, capped.
+    let path = rooms_file();
+    if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > 64 * 1024 {
+        return HashSet::new();
+    }
+    std::fs::read_to_string(path)
         .unwrap_or_default()
         .lines()
+        .take(256)
         .map(|l| l.trim().to_string())
         .filter(|l| valid_id(l))
         .collect()
@@ -131,7 +142,7 @@ fn watch() {
             let mut present = HashSet::new();
             for n in &nets {
                 let (Some(id), Some(mac)) = (n["id"].as_str(), n["mac"].as_str()) else { continue };
-                if !rooms.contains(id) || n["status"].as_str() != Some("OK") {
+                if !rooms.contains(id) || n["status"].as_str() != Some("OK") || !burrow_addresses(n) {
                     continue;
                 }
                 let name = n["name"].as_str().unwrap_or("");
@@ -155,4 +166,29 @@ fn watch() {
             std::thread::sleep(Duration::from_millis(500));
         }
     }
+}
+
+/// Burrow rooms always hand out 10.147.x.x addresses. A network with any other address isn't a
+/// Burrow room, so the helper leaves it alone even if someone lists its id in rooms.txt.
+fn burrow_addresses(n: &Value) -> bool {
+    let Some(addrs) = n["assignedAddresses"].as_array() else { return false };
+    !addrs.is_empty()
+        && addrs.iter().all(|a| {
+            a.as_str()
+                .and_then(|a| a.split('/').next())
+                .and_then(|ip| ip.parse::<std::net::Ipv4Addr>().ok())
+                .is_some_and(|ip| ip.octets()[0] == 10 && ip.octets()[1] == 147)
+        })
+}
+
+/// True when the installed helper came from a different Burrow version than this one.
+pub fn outdated() -> bool {
+    if !installed() {
+        return false;
+    }
+    let v: Option<String> = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SOFTWARE\Burrow")
+        .and_then(|k| k.get_value("HelperVersion"))
+        .ok();
+    v.as_deref() != Some(crate::updater::VERSION)
 }

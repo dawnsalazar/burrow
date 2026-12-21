@@ -156,7 +156,12 @@ impl ZeroTier {
     }
 
     pub fn authorize(&self, id: &str, member: &str) -> ZtResult<()> {
-        self.request("POST", &format!("/controller/network/{id}/member/{member}"), Some(&json!({ "authorized": true })))?;
+        self.set_authorized(id, member, true)
+    }
+
+    /// Lets a member into (or out of) a room this PC hosts.
+    pub fn set_authorized(&self, id: &str, member: &str, on: bool) -> ZtResult<()> {
+        self.request("POST", &format!("/controller/network/{id}/member/{member}"), Some(&json!({ "authorized": on })))?;
         Ok(())
     }
 

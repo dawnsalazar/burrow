@@ -24,7 +24,13 @@ pub fn run(args: &[String]) -> u32 {
         Some("uninstall") => uninstall(args.get(1).map(String::as_str) == Some("engine")),
         Some("installhelper") if args.len() >= 3 => {
             install_service();
+            add_firewall_rules();
             fix_adapter(&args[1], &args[2])
+        }
+        // After an update: refresh the helper copy and Burrow's firewall rules.
+        Some("refreshhelper") => {
+            add_firewall_rules();
+            if install_service() { OK } else { INSTALL_FAILED }
         }
         _ => BAD_ARGS,
     }
@@ -99,14 +105,27 @@ pub fn install_service() -> bool {
         return false;
     }
 
+    // The shared folder belongs to administrators; ordinary users (by SID, so it works in any
+    // language) may only read it and edit the one room-list file. The service treats that file as
+    // untrusted input (see service::read_rooms).
+    // Older helpers let users write anywhere in it, so start the folder over (remove_dir_all never
+    // follows links someone may have planted) and carry over only the validated room ids.
     let shared = service::shared_dir();
+    let rooms = service::rooms_file();
+    let kept = service::valid_room_list();
+    let _ = std::fs::remove_dir_all(&shared);
     let _ = std::fs::create_dir_all(&shared);
-    // Users (by SID, so it works in any language) may write the room list.
-    let _ = Command::new("icacls.exe")
-        .arg(&shared)
-        .args(["/grant", "*S-1-5-32-545:(OI)(CI)M", "/T", "/Q"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .status();
+    let _ = std::fs::write(&rooms, kept);
+    let icacls = |path: &std::path::Path, args: &[&str]| {
+        let _ = Command::new("icacls.exe").arg(path).args(args).creation_flags(CREATE_NO_WINDOW).status();
+    };
+    icacls(&shared, &["/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX", "/Q"]);
+    icacls(&rooms, &["/grant", "*S-1-5-32-545:M", "/Q"]);
+
+    // Lets the app notice when this helper is older than the app and offer to refresh it.
+    if let Ok((key, _)) = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE).create_subkey(r"SOFTWARE\Burrow") {
+        let _ = key.set_value("HelperVersion", &crate::updater::VERSION);
+    }
 
     let bin = format!("\"{}\" --service", dest.display());
     if already {
@@ -171,6 +190,13 @@ fn signed_by_zerotier(path: &str) -> bool {
     code == 0 && out.trim() == "OK"
 }
 
+/// Rooms make friends' PCs part of your network, but games never use these ports. Blocking them
+/// from room addresses keeps file sharing (SMB/NetBIOS), RPC, Remote Desktop, WinRM and SSH
+/// closed to room members even when Windows would otherwise allow them on a Private network.
+/// Block rules win over allow rules in Windows Firewall.
+const GUARD_TCP: &str = "22,135,139,445,3389,5985,5986";
+const GUARD_UDP: &str = "137,138";
+
 fn add_firewall_rules() {
     let exe = sys::exe_path().to_string_lossy().replace('\'', "''");
     let port = presence::PORT;
@@ -179,7 +205,11 @@ fn add_firewall_rules() {
          New-NetFirewallRule -DisplayName 'Burrow friends' -Group 'Burrow' -Direction Inbound -Protocol UDP \
            -LocalPort {port} -RemoteAddress 10.147.0.0/16 -Program '{exe}' -Action Allow -Profile Any | Out-Null; \
          New-NetFirewallRule -DisplayName 'Burrow ping' -Group 'Burrow' -Direction Inbound -Protocol ICMPv4 \
-           -IcmpType 8 -RemoteAddress 10.147.0.0/16 -Action Allow -Profile Any | Out-Null"
+           -IcmpType 8 -RemoteAddress 10.147.0.0/16 -Action Allow -Profile Any | Out-Null; \
+         New-NetFirewallRule -DisplayName 'Burrow sharing guard (TCP)' -Group 'Burrow' -Direction Inbound -Protocol TCP \
+           -LocalPort {GUARD_TCP} -RemoteAddress 10.147.0.0/16 -Action Block -Profile Any | Out-Null; \
+         New-NetFirewallRule -DisplayName 'Burrow sharing guard (UDP)' -Group 'Burrow' -Direction Inbound -Protocol UDP \
+           -LocalPort {GUARD_UDP} -RemoteAddress 10.147.0.0/16 -Action Block -Profile Any | Out-Null"
     ));
 }
 
@@ -202,8 +232,8 @@ pub fn fix_adapter(mac: &str, wanted_name: &str) -> u32 {
     let (code, _) = sys::powershell(&format!(
         "$log = '{log}'; function Log($m) {{ Add-Content -LiteralPath $log -Value ((Get-Date -Format s) + '  ' + $m) -Encoding UTF8 }}; \
          try {{ \
-           $a = Get-NetAdapter | Where-Object MacAddress -eq '{mac}' | Select-Object -First 1; \
-           if (-not $a) {{ Log 'adapter {mac} not found'; exit 3 }}; \
+           $a = Get-NetAdapter | Where-Object {{ $_.MacAddress -eq '{mac}' -and $_.InterfaceDescription -like 'ZeroTier*' }} | Select-Object -First 1; \
+           if (-not $a) {{ Log 'ZeroTier adapter {mac} not found'; exit 3 }}; \
            Log ('before: ' + $a.Name); \
            if ($a.Name -ne '{name}' -and $a.Name -ne '{alt}') {{ \
              try {{ $a | Rename-NetAdapter -NewName '{name}' -ErrorAction Stop }} \

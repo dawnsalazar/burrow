@@ -11,6 +11,10 @@ use std::sync::Mutex;
 
 use crate::sys;
 
+/// Public half of the release signing key (the private half never leaves the publisher's PC).
+/// Every update must carry a Burrow.exe.sig made with it, or Burrow refuses to install it.
+const RELEASE_KEY: &str = "14e5293dbe7303f7b259ee78cff26deefba40d0b21cbdadd0b13454e61bdd197";
+
 pub const REPO: &str = "dawnsalazar/burrow";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -21,6 +25,7 @@ struct UpdateState {
     checked: bool,
     latest: Option<String>,
     url: Option<String>,
+    sig_url: Option<String>,
     notes: Option<String>,
     error: Option<String>,
     installing: bool,
@@ -31,6 +36,7 @@ static STATE: Mutex<UpdateState> = Mutex::new(UpdateState {
     checked: false,
     latest: None,
     url: None,
+    sig_url: None,
     notes: None,
     error: None,
     installing: false,
@@ -81,17 +87,25 @@ pub fn check() {
         return;
     };
     let tag = rel["tag_name"].as_str().unwrap_or("").to_string();
-    let asset = rel["assets"].as_array().and_then(|a| {
-        a.iter().find(|x| x["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case("Burrow.exe")))
-    });
-    let dl = asset.and_then(|a| a["browser_download_url"].as_str()).map(str::to_string);
-    if newer(&tag, VERSION) && dl.is_some() {
+    let asset_url = |name: &str| {
+        rel["assets"].as_array().and_then(|a| {
+            a.iter().find(|x| x["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+        })
+        .and_then(|a| a["browser_download_url"].as_str())
+        .map(str::to_string)
+    };
+    let dl = asset_url("Burrow.exe");
+    let sig = asset_url("Burrow.exe.sig");
+    // Unsigned releases are never offered.
+    if newer(&tag, VERSION) && dl.is_some() && sig.is_some() {
         s.latest = Some(tag.trim_start_matches(['v', 'V']).to_string());
         s.url = dl;
+        s.sig_url = sig;
         s.notes = rel["body"].as_str().map(|b| b.chars().take(600).collect());
     } else {
         s.latest = None;
         s.url = None;
+        s.sig_url = None;
         s.notes = None;
     }
 }
@@ -111,17 +125,21 @@ pub fn snapshot() -> Value {
 
 /// Downloads the new Burrow.exe, swaps it in and starts it. On success the caller should quit.
 pub fn install() -> Result<(), String> {
-    let url = {
+    let (url, sig_url, version) = {
         let mut s = STATE.lock().unwrap();
-        let Some(url) = s.url.clone() else { return Err("There's no update to install.".into()) };
+        let (Some(url), Some(sig_url), Some(version)) = (s.url.clone(), s.sig_url.clone(), s.latest.clone()) else {
+            return Err("There's no update to install.".into());
+        };
         s.installing = true;
-        url
+        (url, sig_url, version)
     };
     let result = (|| {
         // Only ever take files from this project's own GitHub releases.
-        if !url.starts_with(&format!("https://github.com/{REPO}/releases/download/")) {
+        let ours = format!("https://github.com/{REPO}/releases/download/");
+        if !url.starts_with(&ours) || !sig_url.starts_with(&ours) {
             return Err("That update didn't come from Burrow's GitHub page, so it was skipped.".to_string());
         }
+        let sig = curl(&["-f", &sig_url]).unwrap_or_default();
         let exe = sys::exe_path();
         let new = exe.with_extension("new");
         let old = exe.with_extension("old");
@@ -139,6 +157,10 @@ pub fn install() -> Result<(), String> {
             let _ = std::fs::remove_file(&new);
             return Err("The update didn't download properly. Try again later.".to_string());
         }
+        if !signed_by_burrow(&version, &bytes, &sig) {
+            let _ = std::fs::remove_file(&new);
+            return Err("This update isn't signed by Burrow, so it was skipped.".to_string());
+        }
         let _ = std::fs::remove_file(&old);
         std::fs::rename(&exe, &old).map_err(|_| "Burrow couldn't replace itself. Is it in a protected folder?".to_string())?;
         if std::fs::rename(&new, &exe).is_err() {
@@ -154,7 +176,78 @@ pub fn install() -> Result<(), String> {
     result
 }
 
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    let s = s.trim();
+    if s.len() % 2 != 0 || !s.is_ascii() {
+        return None;
+    }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
+}
+
+/// Checks the release signature (made by src/bin/burrow-sign.rs) over the version and the exe.
+fn signed_by_burrow(version: &str, exe: &[u8], sig_hex: &[u8]) -> bool {
+    signed_with(RELEASE_KEY, version, exe, sig_hex)
+}
+
+fn signed_with(key_hex: &str, version: &str, exe: &[u8], sig_hex: &[u8]) -> bool {
+    use ed25519_dalek::{Signature, VerifyingKey};
+    let Some(key) = unhex(key_hex).and_then(|k| <[u8; 32]>::try_from(k).ok()) else { return false };
+    let Ok(key) = VerifyingKey::from_bytes(&key) else { return false };
+    let Some(sig) = std::str::from_utf8(sig_hex).ok().and_then(unhex).and_then(|s| <[u8; 64]>::try_from(s).ok()) else {
+        return false;
+    };
+    let mut msg = format!("burrow-release-v1\n{version}\n").into_bytes();
+    msg.extend_from_slice(exe);
+    key.verify_strict(&msg, &Signature::from_bytes(&sig)).is_ok()
+}
+
 /// Leftover from the previous version after an update.
 pub fn cleanup() {
     let _ = std::fs::remove_file(sys::exe_path().with_extension("old"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    // Same message layout as src/bin/burrow-sign.rs.
+    fn sign(key: &SigningKey, version: &str, exe: &[u8]) -> Vec<u8> {
+        let mut msg = format!("burrow-release-v1\n{version}\n").into_bytes();
+        msg.extend_from_slice(exe);
+        key.sign(&msg).to_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>().into_bytes()
+    }
+
+    #[test]
+    fn signatures() {
+        let key = SigningKey::from_bytes(&[7u8; 32]);
+        let pubhex: String = key.verifying_key().as_bytes().iter().map(|b| format!("{b:02x}")).collect();
+        let exe = b"MZ pretend exe".to_vec();
+        let sig = sign(&key, "0.9.0", &exe);
+        assert!(signed_with(&pubhex, "0.9.0", &exe, &sig), "good signature");
+        let mut bad = exe.clone();
+        bad[3] ^= 1;
+        assert!(!signed_with(&pubhex, "0.9.0", &bad, &sig), "tampered exe");
+        assert!(!signed_with(&pubhex, "9.9.9", &exe, &sig), "relabeled version");
+        assert!(!signed_with(RELEASE_KEY, "0.9.0", &exe, &sig), "wrong key");
+        assert!(!signed_with(&pubhex, "0.9.0", &exe, b"zz"), "garbage signature");
+    }
+
+    /// End-to-end with the real key: sign dist\Burrow.exe with burrow-sign first, then run with
+    /// BURROW_SIG_CHECK=<version>. Skipped otherwise.
+    #[test]
+    fn real_release_signature() {
+        let Ok(version) = std::env::var("BURROW_SIG_CHECK") else { return };
+        let exe = std::fs::read("dist/Burrow.exe").expect("dist/Burrow.exe");
+        let sig = std::fs::read("dist/Burrow.exe.sig").expect("dist/Burrow.exe.sig");
+        assert!(signed_by_burrow(&version, &exe, &sig));
+        assert!(!signed_by_burrow("99.0.0", &exe, &sig));
+    }
+
+    #[test]
+    fn only_newer_versions() {
+        assert!(newer("v0.8.1", "0.8.0"));
+        assert!(!newer("v0.8.0", "0.8.0"));
+        assert!(!newer("v0.7.9", "0.8.0"));
+    }
 }

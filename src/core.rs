@@ -81,6 +81,10 @@ pub struct RoomInfo {
     pub last_used: u64,
     /// Your own name for a friend's room (only you see it). Empty = use the host's name.
     pub nickname: String,
+    /// Host only: new friends wait until the host lets them in (off = anyone with the code gets in).
+    pub ask_first: bool,
+    /// Host only: ZeroTier ids of people removed from the room. They stay out until let back in.
+    pub blocked: Vec<String>,
 }
 
 impl RoomInfo {
@@ -157,6 +161,8 @@ pub struct Core {
     net_check_at: Instant,
     peers: HashMap<String, (i64, bool)>,
     authorized: HashSet<String>,
+    /// Hosted room id -> people waiting to be let in ("ask first" rooms).
+    waiting: HashMap<String, Vec<String>>,
     seen_friends: HashSet<String>,
     /// Friend names that just hopped in, for a heads-up. Drained by the window.
     pub new_friends: Vec<String>,
@@ -166,6 +172,11 @@ const AVATAR_COLORS: [&str; 6] = ["#FFD9C7", "#D4F0FF", "#DDF5EA", "#FFE9A8", "#
 
 pub fn format_code(id: &str) -> String {
     id.as_bytes().chunks(4).map(|c| String::from_utf8_lossy(c).to_uppercase()).collect::<Vec<_>>().join("-")
+}
+
+/// A ZeroTier node id: 10 lowercase hex characters.
+fn valid_node(n: &str) -> bool {
+    n.len() == 10 && n.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
 }
 
 pub fn normalize_code(code: &str) -> Option<String> {
@@ -198,6 +209,7 @@ impl Core {
             net_check_at: Instant::now(),
             peers: HashMap::new(),
             authorized: HashSet::new(),
+            waiting: HashMap::new(),
             seen_friends: HashSet::new(),
             new_friends: Vec::new(),
         };
@@ -239,13 +251,24 @@ impl Core {
         self.refresh_current_room();
     }
 
-    /// Rooms this PC hosts: anyone who has the code gets let in automatically.
+    /// Rooms this PC hosts. Anyone with the code gets in automatically, unless the host turned on
+    /// "ask first" (then they wait in `waiting` until let in) or removed them (they stay out).
     fn authorize_friends_in_hosted_rooms(&mut self) {
-        let hosted: Vec<String> = self.s.rooms.iter().filter(|r| r.is_host).map(|r| r.id.clone()).collect();
-        for id in hosted {
+        let me = self.node.clone().unwrap_or_default();
+        let hosted: Vec<RoomInfo> = self.s.rooms.iter().filter(|r| r.is_host).cloned().collect();
+        let mut waiting = HashMap::new();
+        for room in hosted {
+            let id = room.id.clone();
             let Ok(members) = self.zt.controller_members(&id) else { continue };
-            for m in members {
+            let mut queue = Vec::new();
+            for m in members.into_iter().filter(|m| *m != me && valid_node(m)) {
                 let key = format!("{id}/{m}");
+                if room.blocked.contains(&m) {
+                    if self.authorized.remove(&key) || self.zt.member_authorized(&id, &m).unwrap_or(false) {
+                        let _ = self.zt.set_authorized(&id, &m, false);
+                    }
+                    continue;
+                }
                 if self.authorized.contains(&key) {
                     continue;
                 }
@@ -253,15 +276,72 @@ impl Core {
                     Ok(true) => {
                         self.authorized.insert(key);
                     }
+                    Ok(false) if room.ask_first => queue.push(m),
                     Ok(false) => {
-                        if self.zt.authorize(&id, &m).is_ok() {
+                        if self.zt.set_authorized(&id, &m, true).is_ok() {
                             self.authorized.insert(key);
                         }
                     }
                     Err(_) => {}
                 }
             }
+            if !queue.is_empty() {
+                waiting.insert(id, queue);
+            }
         }
+        self.waiting = waiting;
+    }
+
+    /// Host: let a waiting (or removed) person into the room.
+    pub fn let_in(&mut self, id: &str, node: &str) -> Result<(), UserError> {
+        let Some(room) = self.s.rooms.iter_mut().find(|r| r.id == id && r.is_host) else {
+            return err("Only the host can do that.");
+        };
+        if !valid_node(node) {
+            return err("That person isn't in this room anymore.");
+        }
+        room.blocked.retain(|b| b != node);
+        self.s.save();
+        self.zt
+            .set_authorized(id, node, true)
+            .map_err(|_| UserError("Couldn't let them in. Is the network engine running?".into()))?;
+        self.authorized.insert(format!("{id}/{node}"));
+        if let Some(q) = self.waiting.get_mut(id) {
+            q.retain(|m| m != node);
+        }
+        Ok(())
+    }
+
+    /// Host: take someone out of the room. They can't come back with the code until let back in.
+    pub fn remove_member(&mut self, id: &str, node: &str) -> Result<(), UserError> {
+        let Some(room) = self.s.rooms.iter_mut().find(|r| r.id == id && r.is_host) else {
+            return err("Only the host can do that.");
+        };
+        if !valid_node(node) || Some(node) == self.node.as_deref() {
+            return err("That person isn't in this room anymore.");
+        }
+        if !room.blocked.iter().any(|b| b == node) {
+            room.blocked.push(node.to_string());
+        }
+        self.s.save();
+        self.authorized.remove(&format!("{id}/{node}"));
+        if let Some(q) = self.waiting.get_mut(id) {
+            q.retain(|m| m != node);
+        }
+        self.zt
+            .set_authorized(id, node, false)
+            .map_err(|_| UserError("Couldn't remove them. Is the network engine running?".into()))?;
+        Ok(())
+    }
+
+    /// Host: turn "ask before letting new friends in" on or off.
+    pub fn set_ask_first(&mut self, id: &str, on: bool) -> Result<(), UserError> {
+        let Some(room) = self.s.rooms.iter_mut().find(|r| r.id == id && r.is_host) else {
+            return err("Only the host can do that.");
+        };
+        room.ask_first = on;
+        self.s.save();
+        Ok(())
     }
 
     fn refresh_peers(&mut self) {
@@ -353,7 +433,7 @@ impl Core {
                 }
             }
             if let Some(node) = self.node.clone() {
-                for f in self.presence.friends_in(&id, &node) {
+                for f in self.presence.friends_in(&id, &node, self.my_ip.as_deref()) {
                     if self.seen_friends.insert(format!("{id}/{}", f.zt)) {
                         self.new_friends.push(f.name);
                     }
@@ -379,7 +459,7 @@ impl Core {
         let room = self.s.current_room.as_ref().and_then(|id| self.s.rooms.iter().find(|r| &r.id == id)).map(|cur| {
             let mut friends = Vec::new();
             if let Some(node) = &self.node {
-                for f in self.presence.friends_in(&cur.id, node) {
+                for f in self.presence.friends_in(&cur.id, node, self.my_ip.as_deref()) {
                     let (kind, text) = match self.peers.get(&f.zt) {
                         Some(&(lat, true)) if lat >= 0 => ("direct", format!("Direct · {lat} ms")),
                         Some(&(lat, false)) if lat >= 0 => ("relay", format!("Relayed · {lat} ms")),
@@ -396,6 +476,7 @@ impl Core {
                         "avatar": avatar,
                         "bunnyColor": color,
                         "bunnyBg": bunny_bg_or_auto(&f.bg),
+                        "node": if cur.is_host { f.zt.clone() } else { String::new() },
                         "name": f.name,
                         "initial": f.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default(),
                         "color": AVATAR_COLORS[(hash as usize) % AVATAR_COLORS.len()],
@@ -424,6 +505,10 @@ impl Core {
                 "friends": friends,
                 "game": game.map(|g| json!({ "name": g.name, "tip": g.tip })),
                 "netPrivate": self.net_private,
+                "askFirst": cur.ask_first,
+                "waiting": if cur.is_host { self.waiting.get(&cur.id).cloned().unwrap_or_default() } else { Vec::new() },
+                "removed": if cur.is_host { cur.blocked.clone() } else { Vec::new() },
+                "myId": self.node,
             })
         });
 
@@ -434,6 +519,7 @@ impl Core {
                 "setupDone": self.s.engine_setup_done && self.zt.has_token(),
                 "running": self.engine_up,
                 "helper": crate::service::installed(),
+                "helperOld": crate::service::outdated(),
                 "online": self.internet,
             },
             "busy": self.busy,
@@ -762,6 +848,21 @@ pub fn fix_network(core: &Arc<Mutex<Core>>) -> Result<(), UserError> {
     }
     if !fixed {
         return err("Windows didn't keep the change. Try once more. If it still won't stick, the details are in Burrow's fix.log.");
+    }
+    Ok(())
+}
+
+/// After Burrow updates itself, the helper in Program Files is still the old copy. This refreshes it
+/// (and Burrow's firewall rules) with one Windows prompt.
+pub fn refresh_helper(core: &Arc<Mutex<Core>>) -> Result<(), UserError> {
+    match sys::run_elevated(&["refreshhelper"]) {
+        None => return err("Windows needs your OK for this. Try again and pick Yes."),
+        Some(helper::OK) => {}
+        Some(_) => return err("The helper didn't update. Try again in a moment."),
+    }
+    // The refreshed helper starts from a clean folder: hand it the room list again.
+    if let Ok(c) = core.lock() {
+        c.s.save();
     }
     Ok(())
 }

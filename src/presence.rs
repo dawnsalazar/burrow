@@ -29,7 +29,7 @@ pub struct Hello {
 
 pub struct Presence {
     socket: Option<UdpSocket>,
-    seen: Arc<Mutex<HashMap<String, (Hello, Instant)>>>,
+    seen: Arc<Mutex<HashMap<String, (Hello, Instant, Ipv4Addr)>>>,
 }
 
 fn clip(s: &str, max: usize) -> String {
@@ -52,7 +52,13 @@ impl Presence {
         std::thread::spawn(move || {
             let mut buf = [0u8; 1024];
             loop {
-                let Ok((n, _from)) = reader.recv_from(&mut buf) else { continue };
+                let Ok((n, from)) = reader.recv_from(&mut buf) else { continue };
+                // Only Burrow room addresses count (rooms always use 10.147.x.x).
+                let std::net::SocketAddr::V4(from) = from else { continue };
+                let ip = *from.ip();
+                if ip.octets()[0] != 10 || ip.octets()[1] != 147 {
+                    continue;
+                }
                 let Ok(mut h) = serde_json::from_slice::<Hello>(&buf[..n]) else { continue };
                 if h.v != 1 || h.zt.is_empty() || h.room.is_empty() || h.zt.len() > 16 || h.room.len() > 16 {
                     continue;
@@ -65,9 +71,10 @@ impl Presence {
                 h.game = h.game.map(|g| clip(&g, 40));
                 (h.avatar, h.color) = crate::core::bunny_or_default(&h.avatar, &h.color);
                 h.bg = crate::core::bunny_bg_or_auto(&h.bg);
-                let key = format!("{}/{}", h.room, h.zt);
+                // Keyed by the address it actually came from, so one member can't overwrite another's entry.
+                let key = format!("{}/{}", h.room, ip);
                 if let Ok(mut s) = seen.lock() {
-                    s.insert(key, (h, Instant::now()));
+                    s.insert(key, (h, Instant::now(), ip));
                 }
             }
         });
@@ -80,11 +87,17 @@ impl Presence {
         }
     }
 
-    pub fn friends_in(&self, room: &str, self_zt: &str) -> Vec<Hello> {
+    /// Friends in `room`, counting only messages that came from inside the room's own /24 network
+    /// (`my_ip` is this PC's address in the room), so other networks can't add people to it.
+    pub fn friends_in(&self, room: &str, self_zt: &str, my_ip: Option<&str>) -> Vec<Hello> {
         let mut list = Vec::new();
+        let Some(mine) = my_ip.and_then(|ip| ip.parse::<Ipv4Addr>().ok()) else { return list };
+        let same_net = |ip: &Ipv4Addr| ip.octets()[..3] == mine.octets()[..3] && *ip != mine;
         if let Ok(mut seen) = self.seen.lock() {
-            seen.retain(|_, (_, t)| t.elapsed() < EXPIRY);
-            list.extend(seen.values().filter(|(h, _)| h.room == room && h.zt != self_zt).map(|(h, _)| h.clone()));
+            seen.retain(|_, (_, t, _)| t.elapsed() < EXPIRY);
+            list.extend(
+                seen.values().filter(|(h, _, ip)| h.room == room && h.zt != self_zt && same_net(ip)).map(|(h, _, _)| h.clone()),
+            );
         }
         list.sort_by_key(|h| h.name.to_lowercase());
         list

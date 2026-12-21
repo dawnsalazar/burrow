@@ -1,0 +1,11 @@
+# Weekly check of Burrow's Rust libraries (and these workflows) for updates and security fixes.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

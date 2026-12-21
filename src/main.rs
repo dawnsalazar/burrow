@@ -39,11 +39,18 @@ enum UserEvent {
 
 const ALLOWED_LINKS: &[&str] = &["https://github.com/zerotier/ZeroTierOne", "https://www.zerotier.com/"];
 
+/// The window may only run Burrow's own scripts (no inline or injected ones) and only load its own
+/// files, plus the Nunito font from Google Fonts. A second line of defense behind HTML escaping.
+const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; \
+    font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; object-src 'none'; \
+    base-uri 'none'; form-action 'none'; frame-src 'none'";
+
 fn asset(path: &str) -> Option<(&'static [u8], &'static str)> {
     match path {
         "/" | "/index.html" => Some((include_bytes!("../ui/index.html"), "text/html; charset=utf-8")),
         "/app.css" => Some((include_bytes!("../ui/app.css"), "text/css; charset=utf-8")),
         "/app.js" => Some((include_bytes!("../ui/app.js"), "text/javascript; charset=utf-8")),
+        "/theme.js" => Some((include_bytes!("../ui/theme.js"), "text/javascript; charset=utf-8")),
         _ => None,
     }
 }
@@ -109,7 +116,7 @@ fn main() {
     let webview = WebViewBuilder::new()
         .with_custom_protocol("burrow".into(), move |_id, req: Request<Vec<u8>>| {
             match asset(req.uri().path()) {
-                Some((bytes, mime)) => Response::builder().header(CONTENT_TYPE, mime).body(Cow::Borrowed(bytes)),
+                Some((bytes, mime)) => Response::builder().header(CONTENT_TYPE, mime).header("Content-Security-Policy", CSP).body(Cow::Borrowed(bytes)),
                 None => Response::builder().status(404).body(Cow::Borrowed(&b""[..])),
             }
             .expect("response")
@@ -338,6 +345,7 @@ fn on_ipc(body: &str, core: &Arc<Mutex<Core>>, proxy: &EventLoopProxy<UserEvent>
                 r
             }
             "fixNetwork" => core::fix_network(&core),
+            "refreshHelper" => core::refresh_helper(&core),
             "uninstall" => {
                 let (c2, p2) = (core.clone(), proxy.clone());
                 let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -384,6 +392,9 @@ fn on_ipc(body: &str, core: &Arc<Mutex<Core>>, proxy: &EventLoopProxy<UserEvent>
                         Ok(())
                     }
                     "renameRoom" => c.rename_room(args["id"].as_str().unwrap_or(""), args["name"].as_str().unwrap_or("")),
+                    "letIn" => c.let_in(args["id"].as_str().unwrap_or(""), args["node"].as_str().unwrap_or("")),
+                    "removeMember" => c.remove_member(args["id"].as_str().unwrap_or(""), args["node"].as_str().unwrap_or("")),
+                    "setAskFirst" => c.set_ask_first(args["id"].as_str().unwrap_or(""), args["on"].as_bool().unwrap_or(false)),
                     "forgetRoom" => {
                         c.forget_room(args["id"].as_str().unwrap_or(""));
                         Ok(())

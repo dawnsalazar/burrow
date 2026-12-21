@@ -287,6 +287,11 @@ const actions = {
   winClose: () => win('close'),
   openHelp: () => go('help'),
   fixNetwork: async () => { if (await act('fixNetwork', {}, 'fix')) toast('Fixed!'); },
+  letIn: async (el) => { if (await act('letIn', { id: S.room.id, node: el.dataset.node }, 'letIn' + el.dataset.node)) toast('Let in!'); },
+  removeAsk: (el) => { ui.confirmRemove = el.dataset.node; render(); },
+  removeNo: () => { ui.confirmRemove = null; render(); },
+  removeYes: async (el) => { ui.confirmRemove = null; if (await act('removeMember', { id: S.room.id, node: el.dataset.node }, 'remove')) toast('Removed'); },
+  refreshHelper: async () => { if (await act('refreshHelper', {}, 'refreshHelper')) toast('Helper updated!'); },
 };
 
 // Settings apply as soon as they change; a small toast confirms each save.
@@ -347,6 +352,7 @@ document.addEventListener('change', (e) => {
   if (el.id === 'notify') { ui.draftNotify = el.checked; applySetting({ notify: el.checked }); }
   if (el.id === 'uninstallEngine') ui.uninstallEngine = el.checked;
   if (el.id === 'uninstallExe') ui.uninstallExe = el.checked;
+  if (el.id === 'askFirst' && S.room) call('setAskFirst', { id: S.room.id, on: el.checked }).then((r) => toast(r.ok ? 'Saved' : 'Couldn’t save that.'));
   if (el.id === 'name' && currentScreen() === 'profile') { clearTimeout(nameTimer); saveNameSetting(); }
 });
 document.addEventListener('keydown', (e) => {
@@ -489,6 +495,7 @@ function screenHome() {
       <span class="row"><button class="btn btn-small btn-primary" data-act="goRoom">Go to room</button>${busyButton('Leave room', 'leaveRoom', 'leave', 'btn-small btn-danger')}</span>
     </div>` : ''}
     ${!S.engine.running ? `<div class="banner bad">The network engine isn't running. <button class="btn btn-small btn-soft" data-act="setupEngine">Fix it</button></div>` : ''}
+    ${S.engine.helperOld ? `<div class="banner warn" style="justify-content:space-between"><span>Burrow Helper needs a quick update to match this version. Windows will ask once.</span>${busyButton('Update helper', 'refreshHelper', 'refreshHelper', 'btn-primary btn-small')}</div>` : ''}
     <div class="grid2">
       <button class="card-click stack" style="padding:28px;gap:14px" data-act="createRoom" ${ui.working ? 'disabled' : ''}>
         <span class="tile-icon" style="background:var(--accent-soft)">${ui.working === 'create' ? '<span class="spinner" style="color:var(--accent-ink)"></span>' : ICON.plus}</span>
@@ -515,6 +522,7 @@ function screenJoin() {
     <p class="lead">Your friend can copy it from the top of their room.</p>
     <label for="code" class="sr">Room code</label>
     <input id="code" class="input code-input" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="24" autocomplete="off" spellcheck="false" value="${esc(ui.code)}" data-autofocus>
+    <span class="muted" style="font-size:14px">Only join rooms from people you trust. Everyone in a room is on the same network as your PC.</span>
     ${errorLine()}
     ${busyButton('Join room', 'joinRoom', 'join', 'btn-primary btn-big')}
     <button class="btn btn-ghost" data-act="home">Back</button>
@@ -524,7 +532,7 @@ function screenJoin() {
 const ROOM_STATE = {
   joining: { cls: 'warn', text: 'Knocking on the door…' },
   slow: { cls: 'warn', text: 'Still knocking… Make sure the host has Burrow open.' },
-  denied: { cls: 'bad', text: 'The host needs Burrow open to let you in. Ask them to open it, and we’ll keep trying.' },
+  denied: { cls: 'bad', text: 'Waiting for the host to let you in. They need Burrow open, and we’ll keep trying.' },
   notfound: { cls: 'bad', text: 'We couldn’t find that room. Double-check the code with your friend.' },
   error: { cls: 'bad', text: 'Something’s off with this room. Try the check-up.' },
 };
@@ -533,7 +541,8 @@ function friendRows(room) {
   if (room.state !== 'ok') {
     const s = ROOM_STATE[room.state] || ROOM_STATE.joining;
     return `<div class="stack" style="align-items:center;gap:10px;padding:24px 12px;text-align:center">
-      <span class="${s.cls === 'warn' ? 'pulse' : ''}" style="font-size:17px;font-weight:800;color:var(--muted)">${esc(s.text)}</span></div>`;
+      <span class="${s.cls === 'warn' ? 'pulse' : ''}" style="font-size:17px;font-weight:800;color:var(--muted)">${esc(s.text)}</span>
+      ${room.state === 'denied' && room.myId ? `<span class="muted" style="font-size:15px">Your Burrow ID is <b>${esc(room.myId)}</b>, so the host knows it’s you.</span>` : ''}</div>`;
   }
   // You, first, so you can see your own bunny in the room too.
   const p = S.profile;
@@ -543,19 +552,33 @@ function friendRows(room) {
       <div class="stack"><span style="font-size:17px;font-weight:900">${esc(p.name)} <span class="muted" style="font-weight:700">(you)</span></span><span class="muted" style="font-size:14px;font-weight:600">${esc(myActivity)}</span></div></div>
       <span class="chip k-wait">${room.isHost ? 'Host' : 'Here'}</span>
     </div>`;
-  if (!room.friends.length) {
-    return me + `<p class="muted" style="font-size:15px;text-align:center;padding:16px 12px 6px">Friends will show up here as they join.</p>`;
-  }
-  return me + room.friends.map((f) => {
+  // Host only: people asking to join ("ask first" rooms), waiting for Let in / Remove.
+  const waiting = (room.waiting || []).map((n) => `<div class="friend">
+      <div class="stack"><span style="font-size:17px;font-weight:900">Someone wants to join</span><span class="muted" style="font-size:14px;font-weight:600">Burrow ID ${esc(n)}</span></div>
+      <span class="row" style="gap:8px">${busyButton('Let in', 'letIn', 'letIn' + n, 'btn-primary btn-small').replace('data-act=', `data-node="${esc(n)}" data-act=`)}
+      <button class="btn btn-small btn-danger" data-act="removeAsk" data-node="${esc(n)}">Remove</button></span>
+    </div>`).join('');
+  const confirmRow = (n, who) => `<div class="friend"><span style="font-size:15px;font-weight:800">Remove ${esc(who)}? They can’t rejoin with the code until you let them back in.</span>
+      <span class="row" style="gap:8px"><button class="btn btn-small btn-danger" data-act="removeYes" data-node="${esc(n)}">Remove</button><button class="btn btn-small btn-ghost" data-act="removeNo">Cancel</button></span></div>`;
+  const friends = room.friends.map((f) => {
+    if (room.isHost && f.node && ui.confirmRemove === f.node) return confirmRow(f.node, f.name);
     const key = room.id + '/' + f.name;
     const fresh = !ui.seenFriends.has(key);
     ui.seenFriends.add(key);
     return `<div class="friend${fresh ? ' pop' : ''}">
       <div class="row" style="gap:14px">${bunny(f.avatar, f.bunnyColor, 48, f.bunnyBg)}
       <div class="stack"><span style="font-size:17px;font-weight:900">${esc(f.name)}</span><span class="muted" style="font-size:14px;font-weight:600">${esc(f.activity)}</span></div></div>
-      <span class="chip k-${esc(f.kind)}"><span class="dot" style="width:9px;height:9px;background:currentColor"></span>${esc(f.statusText)}</span>
+      <span class="row" style="gap:8px"><span class="chip k-${esc(f.kind)}"><span class="dot" style="width:9px;height:9px;background:currentColor"></span>${esc(f.statusText)}</span>
+      ${room.isHost && f.node ? `<button class="btn btn-small btn-ghost" data-act="removeAsk" data-node="${esc(f.node)}">Remove</button>` : ''}</span>
     </div>`;
   }).join('');
+  const removed = (room.removed || []).map((n) => `<div class="friend">
+      <div class="stack"><span style="font-size:16px;font-weight:800">Removed</span><span class="muted" style="font-size:14px;font-weight:600">Burrow ID ${esc(n)}</span></div>
+      <button class="btn btn-small btn-soft" data-act="letIn" data-node="${esc(n)}">Let back in</button>
+    </div>`).join('');
+  const empty = !room.friends.length && !waiting
+    ? `<p class="muted" style="font-size:15px;text-align:center;padding:16px 12px 6px">Friends will show up here as they join.</p>` : '';
+  return me + waiting + friends + empty + removed;
 }
 
 /** Rename (host) / nickname (friend) form shown in place of the room title. */
@@ -605,6 +628,7 @@ function screenRoom() {
           <span style="font-size:14px;line-height:1.45;color:var(--tip-ink)">${r.game ? esc(r.game.tip) : 'Start your game and look for a LAN or Direct Connect option. Friends in this room count as being on your LAN.'}</span>
         </div>
       </div>
+      ${r.isHost ? `<div class="toggles"><label>Ask before letting new friends in<input type="checkbox" id="askFirst" ${r.askFirst ? 'checked' : ''}></label></div>` : ''}
       <button class="btn btn-soft" style="width:100%" data-act="openHelp">${ICON.help}Something not working?</button>
       ${busyButton('Leave room', 'leaveRoom', 'leave', 'btn-danger')}
     </aside>

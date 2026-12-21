@@ -7,15 +7,7 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body class="theme-light">
-<script>
-  // Paint the loading screen in the right colors before anything else loads.
-  // The app passes ?theme=dark|light; the preview falls back to the system setting.
-  (function () {
-    var t = new URLSearchParams(location.search).get('theme');
-    var dark = t ? t === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
-    document.body.className = dark ? 'theme-dark' : 'theme-light';
-  })();
-</script>
+<script src="theme.js"></script>
 <div class="splash" id="splash" role="status" aria-label="Loading Burrow">
   <div class="splash-hop">
     <svg class="splash-bunny" viewBox="0 0 40 40" aria-hidden="true"><ellipse class="ear-l" cx="14" cy="10" rx="4.5" ry="9" fill="#B9A7FF"/><ellipse class="ear-r" cx="26" cy="10" rx="4.5" ry="9" fill="#B9A7FF"/><ellipse class="ear-l" cx="14" cy="10" rx="2" ry="6" fill="#FFD9C7"/><ellipse class="ear-r" cx="26" cy="10" rx="2" ry="6" fill="#FFD9C7"/><circle cx="20" cy="25" r="13" fill="#6A4CD6"/><circle cx="15.5" cy="23.5" r="2" fill="#fff"/><circle cx="24.5" cy="23.5" r="2" fill="#fff"/><ellipse cx="20" cy="28.5" rx="2.4" ry="1.6" fill="#FFD9C7"/></svg>

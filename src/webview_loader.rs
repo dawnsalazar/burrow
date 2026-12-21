@@ -22,8 +22,11 @@ fn module() -> HMODULE {
         let dir = sys::app_dir();
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("WebView2Loader.dll");
-        let current = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-        if current != LOADER_DLL.len() as u64 {
+        // Byte-for-byte check against the copy built into Burrow (not just the size), so a swapped or
+        // damaged DLL is always replaced before Windows loads it.
+        let same = std::fs::read(&path).is_ok_and(|bytes| bytes == LOADER_DLL);
+        if !same {
+            let _ = std::fs::remove_file(&path);
             let tmp = path.with_extension("tmp");
             if std::fs::write(&tmp, LOADER_DLL).is_ok() {
                 let _ = std::fs::rename(&tmp, &path);
