@@ -1,6 +1,5 @@
-![Burrow and ZeroTier](docs/images/Burrow-and-ZeroTier.jpg)
-![Getting started with Burrow](docs/images/Burrow-getting-started.jpg)
-![Playing together in Burrow](docs/images/Burrow-playing-together.jpg)
+
+
 
 # Burrow 🐰
 
@@ -28,6 +27,8 @@ That's it. Burrow keeps itself up to date.
 
 ## Using it
 
+![Getting started with Burrow](docs/images/Burrow-getting-started.jpg)
+
 - **Create Room** gives you a room code like `D0AA-9ECA-277A-02F0`. Send it to your friends.
 - **Join Room**: paste a friend's code to hop into their room.
 - In the room you'll see everyone's bunny, what they're playing, and whether you're connected
@@ -42,6 +43,8 @@ That's it. Burrow keeps itself up to date.
 
 The host needs Burrow open to let new friends in. While you're in a room, closing the window keeps
 Burrow in the tray (the bunny icon) so friends can still reach you.
+
+![Playing together in Burrow](docs/images/Burrow-playing-together.jpg)
 
 ## How it works
 
