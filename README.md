@@ -5,6 +5,10 @@
 Create a room, send your friends the code, and your PCs act like they're on the same home
 network, so games' **LAN** and **Direct Connect** options just work.
 
+![Burrow and ZeroTier](docs/images/Burrow-and-ZeroTier.jpg)
+![Getting started with Burrow](docs/images/Burrow-getting-started.jpg)
+![Playing together in Burrow](docs/images/Burrow-playing-together.jpg)
+
 ## Download
 
 Grab **`Burrow.exe`** from the [latest release](https://github.com/dawnsalazar/burrow/releases/latest)
