@@ -1,0 +1,21 @@
+# Checks Burrow's Rust libraries against the RustSec database of known vulnerabilities:
+# on every change to the dependency list, every Monday, and on demand.
+name: Dependency audit
+on:
+  push:
+    paths: [Cargo.toml, Cargo.lock]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+  checks: write
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
